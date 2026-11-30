@@ -109,7 +109,8 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
               aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง"
               className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600"
             >
-              <option value="all">ทุกทีมช่าง (A-Z)</option>
+              <option value="all">ผู้รับผิดชอบ / ทีมช่าง: ทั้งหมด (A-Z)</option>
+              <option value="__unassigned__">ยังไม่ได้มอบหมาย</option>
               {allTechnicianOptions.map((t) => (
                 <option key={t} value={t}>
                   {t}

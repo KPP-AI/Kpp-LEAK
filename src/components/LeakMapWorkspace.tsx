@@ -608,7 +608,8 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
                 aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง บนแผนที่"
                 className="px-2.5 py-1.5 sm:py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600 shadow-xs max-w-[165px]"
               >
-                <option value="all">ทุกทีมช่าง (A-Z)</option>
+                <option value="all">ทีมช่าง: ทั้งหมด (A-Z)</option>
+                <option value="__unassigned__">ยังไม่ได้มอบหมาย</option>
                 {technicianOptions.map((t) => (
                   <option key={t} value={t}>
                     {t}

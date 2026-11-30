@@ -37,6 +37,8 @@ interface LeakTableViewProps {
   searchQuery: string;
   selectedDma: string;
   selectedTechnician?: string;
+  dateFrom?: string;
+  dateTo?: string;
   monthFrom?: string;
   monthTo?: string;
   severityFilter: LeakSeverity | 'all';
@@ -44,6 +46,8 @@ interface LeakTableViewProps {
   onSearchChange: (q: string) => void;
   onDmaChange: (dma: string) => void;
   onTechnicianChange?: (tech: string) => void;
+  onDateFromChange?: (isoDate: string) => void;
+  onDateToChange?: (isoDate: string) => void;
   onMonthFromChange?: (ym: string) => void;
   onMonthToChange?: (ym: string) => void;
   onSeverityChange: (severity: LeakSeverity | 'all') => void;
@@ -65,6 +69,8 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
   searchQuery,
   selectedDma,
   selectedTechnician = 'all',
+  dateFrom = '',
+  dateTo = '',
   monthFrom = '',
   monthTo = '',
   severityFilter,
@@ -72,6 +78,8 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
   onSearchChange,
   onDmaChange,
   onTechnicianChange,
+  onDateFromChange,
+  onDateToChange,
   onMonthFromChange,
   onMonthToChange,
   onSeverityChange,
@@ -95,6 +103,8 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
     searchQuery,
     selectedDma,
     selectedTechnician,
+    dateFrom,
+    dateTo,
     monthFrom,
     monthTo,
     severityFilter,
@@ -124,6 +134,8 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
     Boolean(searchQuery.trim()) ||
     selectedDma !== 'all' ||
     selectedTechnician !== 'all' ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo) ||
     Boolean(monthFrom) ||
     Boolean(monthTo) ||
     severityFilter !== 'all';
@@ -209,19 +221,49 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
                 </select>
 
                 {onTechnicianChange && (
-                  <select
-                    value={selectedTechnician}
-                    onChange={(e) => onTechnicianChange(e.target.value)}
-                    aria-label="กรองตามผู้รับผิดชอบ / ทีมช่าง"
-                    className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600"
-                  >
-                    <option value="all">ทุกทีมช่าง (A-Z)</option>
-                    {technicianOptions.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      ผู้รับผิดชอบ / ทีมช่าง:
+                    </span>
+                    <select
+                      value={selectedTechnician}
+                      onChange={(e) => onTechnicianChange(e.target.value)}
+                      aria-label="กรองตามผู้รับผิดชอบ / ทีมช่าง"
+                      className="text-xs font-medium bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer rounded"
+                    >
+                      <option value="all" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">ทั้งหมด (A-Z)</option>
+                      <option value="__unassigned__" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">ยังไม่ได้มอบหมาย</option>
+                      {technicianOptions.map((t) => (
+                        <option key={t} value={t} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {onDateFromChange && onDateToChange && (
+                  <div className="inline-flex flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1">
+                    <CalendarRange className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      ช่วงเวลา ตั้งแต่
+                    </span>
+                    <input
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => onDateFromChange(e.target.value)}
+                      aria-label="ช่วงเวลาวันที่เริ่มต้น"
+                      className="text-xs font-mono bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none rounded dark:[color-scheme:dark]"
+                    />
+                    <span className="text-[11px] text-slate-400">ถึง</span>
+                    <input
+                      type="date"
+                      value={dateTo}
+                      onChange={(e) => onDateToChange(e.target.value)}
+                      aria-label="ช่วงเวลาวันที่สิ้นสุด"
+                      className="text-xs font-mono bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none rounded dark:[color-scheme:dark]"
+                    />
+                  </div>
                 )}
 
                 {onMonthFromChange && onMonthToChange && (

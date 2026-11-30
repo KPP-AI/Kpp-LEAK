@@ -17,7 +17,10 @@ import {
 import {
   buildYearMonthOptions,
   DMA_OPTIONS,
+  extractIsoDate,
   extractYearMonth,
+  formatThaiDateLabel,
+  formatThaiYearMonthLabel,
   LeakPoint,
   LeakSeverity,
   parsePipeSpec,
@@ -32,6 +35,8 @@ interface ReportExportModalProps {
   leaks: LeakPoint[];
   initialDma: string;
   initialTechnician?: string;
+  initialDateFrom?: string;
+  initialDateTo?: string;
   initialMonthFrom?: string;
   initialMonthTo?: string;
   initialSeverity: LeakSeverity | 'all';
@@ -125,6 +130,8 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   leaks,
   initialDma,
   initialTechnician = 'all',
+  initialDateFrom = '',
+  initialDateTo = '',
   initialMonthFrom = '',
   initialMonthTo = '',
   initialSeverity,
@@ -134,6 +141,9 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   const [reportDma, setReportDma] = useState<string>(initialDma);
   const [reportTechnician, setReportTechnician] =
     useState<string>(initialTechnician);
+  const [reportDateFrom, setReportDateFrom] =
+    useState<string>(initialDateFrom);
+  const [reportDateTo, setReportDateTo] = useState<string>(initialDateTo);
   const [reportMonthFrom, setReportMonthFrom] =
     useState<string>(initialMonthFrom);
   const [reportMonthTo, setReportMonthTo] = useState<string>(initialMonthTo);
@@ -156,6 +166,8 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     if (isOpen) {
       setReportDma(initialDma);
       setReportTechnician(initialTechnician);
+      setReportDateFrom(initialDateFrom);
+      setReportDateTo(initialDateTo);
       setReportMonthFrom(initialMonthFrom);
       setReportMonthTo(initialMonthTo);
       setReportSeverity(initialSeverity);
@@ -166,6 +178,8 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     isOpen,
     initialDma,
     initialTechnician,
+    initialDateFrom,
+    initialDateTo,
     initialMonthFrom,
     initialMonthTo,
     initialSeverity,
@@ -194,6 +208,23 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   const scopedLeaks = useMemo(() => {
     const normDma = reportDma.trim().toUpperCase();
     const q = reportSearch.trim().toLowerCase();
+    const minDate =
+      reportDateFrom && reportDateTo && reportDateFrom > reportDateTo
+        ? reportDateTo
+        : reportDateFrom;
+    const maxDate =
+      reportDateFrom && reportDateTo && reportDateFrom > reportDateTo
+        ? reportDateFrom
+        : reportDateTo;
+    const minYm =
+      reportMonthFrom && reportMonthTo && reportMonthFrom > reportMonthTo
+        ? reportMonthTo
+        : reportMonthFrom;
+    const maxYm =
+      reportMonthFrom && reportMonthTo && reportMonthFrom > reportMonthTo
+        ? reportMonthFrom
+        : reportMonthTo;
+
     return leaks
       .filter((item) => {
         if (
@@ -202,20 +233,32 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
         ) {
           return false;
         }
-        if (
+        if (reportTechnician === '__unassigned__') {
+          const t = (item.technician || '').trim();
+          if (t && t !== 'ยังไม่ได้มอบหมาย') return false;
+        } else if (
           reportTechnician !== 'all' &&
           (item.technician || '').trim() !== reportTechnician
         ) {
           return false;
         }
-        if (reportMonthFrom || reportMonthTo) {
+        if (minDate || maxDate) {
+          const iso = extractIsoDate(
+            item.reportDate,
+            item.reportedAt || item.updatedAt
+          );
+          if (!iso) return false;
+          if (minDate && iso < minDate) return false;
+          if (maxDate && iso > maxDate) return false;
+        }
+        if (minYm || maxYm) {
           const ym = extractYearMonth(
             item.reportDate,
             item.reportedAt || item.updatedAt
           );
           if (!ym) return false;
-          if (reportMonthFrom && ym < reportMonthFrom) return false;
-          if (reportMonthTo && ym > reportMonthTo) return false;
+          if (minYm && ym < minYm) return false;
+          if (maxYm && ym > maxYm) return false;
         }
         if (reportSeverity !== 'all' && item.severity !== reportSeverity) {
           return false;
@@ -251,6 +294,8 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     leaks,
     reportDma,
     reportTechnician,
+    reportDateFrom,
+    reportDateTo,
     reportMonthFrom,
     reportMonthTo,
     reportSeverity,
@@ -359,6 +404,30 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   const generatedAtText = useMemo(() => formatThaiDateTime(new Date()), [isOpen]);
   const scopeLabel =
     reportDma === 'all' ? 'ทุกเขต DMA (01-20)' : `เฉพาะเขต ${reportDma}`;
+  const technicianScopeLabel =
+    reportTechnician === 'all'
+      ? 'ทุกทีมช่าง (A-Z)'
+      : reportTechnician === '__unassigned__'
+        ? 'ยังไม่ได้มอบหมาย'
+        : reportTechnician;
+  const periodScopeLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (reportDateFrom || reportDateTo) {
+      const fromText = reportDateFrom ? formatThaiDateLabel(reportDateFrom) : 'เริ่มต้น';
+      const toText = reportDateTo ? formatThaiDateLabel(reportDateTo) : 'ปัจจุบัน';
+      parts.push(`ตั้งแต่ ${fromText} ถึง ${toText}`);
+    }
+    if (reportMonthFrom || reportMonthTo) {
+      const mFrom = reportMonthFrom
+        ? formatThaiYearMonthLabel(reportMonthFrom)
+        : 'เริ่มต้น';
+      const mTo = reportMonthTo
+        ? formatThaiYearMonthLabel(reportMonthTo)
+        : 'ปัจจุบัน';
+      parts.push(`เดือน-ปี ${mFrom} – ${mTo}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'ทุกช่วงเวลา';
+  }, [reportDateFrom, reportDateTo, reportMonthFrom, reportMonthTo]);
   const severityScopeLabel =
     reportSeverity === 'all'
       ? 'ทุกระดับความเร่งด่วน'
@@ -377,6 +446,8 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
         ['รายงานสรุปจำนวนจุดแตกรั่วท่อประปา (Executive Summary)'],
         ['วันที่ออกรายงาน', formatThaiDateTime(now)],
         ['ขอบเขตเขตพื้นที่', scopeLabel],
+        ['ผู้รับผิดชอบ / ทีมช่าง', technicianScopeLabel],
+        ['ช่วงเวลา', periodScopeLabel],
         ['ระดับความเร่งด่วนที่เลือก', severityScopeLabel],
         ['คำค้นหา', reportSearch.trim() || '-'],
         [],
@@ -682,19 +753,25 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
               ))}
             </select>
 
-            <select
-              value={reportTechnician}
-              onChange={(e) => setReportTechnician(e.target.value)}
-              aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง สำหรับรายงาน"
-              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-sky-600"
-            >
-              <option value="all">ทุกทีมช่าง (A-Z)</option>
-              {availableTechnicians.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-800">
+              <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                ผู้รับผิดชอบ / ทีมช่าง:
+              </span>
+              <select
+                value={reportTechnician}
+                onChange={(e) => setReportTechnician(e.target.value)}
+                aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง สำหรับรายงาน"
+                className="bg-white text-slate-900 font-medium focus:outline-none cursor-pointer"
+              >
+                <option value="all">ทั้งหมด (A-Z)</option>
+                <option value="__unassigned__">ยังไม่ได้มอบหมาย</option>
+                {availableTechnicians.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <select
               value={reportSeverity}
@@ -712,29 +789,65 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
               ))}
             </select>
 
-            <div className="inline-flex items-center gap-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-700">
-              <span className="text-[11px] text-slate-500">เดือน-ปี:</span>
+            <div className="inline-flex flex-wrap items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-800">
+              <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                ช่วงเวลา ตั้งแต่
+              </span>
+              <input
+                type="date"
+                value={reportDateFrom}
+                onChange={(e) => setReportDateFrom(e.target.value)}
+                aria-label="ช่วงเวลาวันที่เริ่มต้นสำหรับรายงาน"
+                className="bg-white text-slate-900 font-mono text-xs focus:outline-none [color-scheme:light]"
+              />
+              <span className="text-[11px] font-medium text-slate-600">ถึง</span>
+              <input
+                type="date"
+                value={reportDateTo}
+                onChange={(e) => setReportDateTo(e.target.value)}
+                aria-label="ช่วงเวลาวันที่สิ้นสุดสำหรับรายงาน"
+                className="bg-white text-slate-900 font-mono text-xs focus:outline-none [color-scheme:light]"
+              />
+              {(reportDateFrom || reportDateTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportDateFrom('');
+                    setReportDateTo('');
+                  }}
+                  title="ล้างช่วงเวลาวันที่"
+                  className="text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-800">
+              <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                เดือน-ปี ตั้งแต่
+              </span>
               <select
                 value={reportMonthFrom}
                 onChange={(e) => setReportMonthFrom(e.target.value)}
                 aria-label="รายงานตั้งแต่เดือน-ปี"
-                className="bg-transparent focus:outline-none"
+                className="bg-white text-slate-900 font-medium focus:outline-none cursor-pointer"
               >
-                <option value="">ตั้งแต่</option>
+                <option value="">ทั้งหมด</option>
                 {monthOptions.map((m) => (
                   <option key={`rf-${m.value}`} value={m.value}>
                     {m.label}
                   </option>
                 ))}
               </select>
-              <span className="text-slate-400">–</span>
+              <span className="text-[11px] font-medium text-slate-600">ถึง</span>
               <select
                 value={reportMonthTo}
                 onChange={(e) => setReportMonthTo(e.target.value)}
                 aria-label="รายงานถึงเดือน-ปี"
-                className="bg-transparent focus:outline-none"
+                className="bg-white text-slate-900 font-medium focus:outline-none cursor-pointer"
               >
-                <option value="">ถึง</option>
+                <option value="">ทั้งหมด</option>
                 {monthOptions.map((m) => (
                   <option key={`rt-${m.value}`} value={m.value}>
                     {m.label}
@@ -822,7 +935,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                       สรุปจำนวนจุดแตกรั่วท่อประปา
                     </h3>
                     <p className="text-xs text-sky-100 mt-0.5">
-                      ขอบเขตข้อมูล: {scopeLabel} · ระดับ: {severityScopeLabel}
+                      ขอบเขตข้อมูล: {scopeLabel} · ทีมช่าง: {technicianScopeLabel} · ช่วงเวลา: {periodScopeLabel} · ระดับ: {severityScopeLabel}
                       {reportSearch.trim() ? ` · ค้นหา: "${reportSearch.trim()}"` : ''}
                     </p>
                   </div>

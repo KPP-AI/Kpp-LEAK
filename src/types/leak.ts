@@ -317,6 +317,78 @@ export function extractYearMonth(
   return '';
 }
 
+export function extractIsoDate(
+  reportDate?: string,
+  fallbackIso?: string
+): string {
+  const candidates = [(reportDate || '').trim(), (fallbackIso || '').trim()];
+
+  for (const raw of candidates) {
+    if (!raw) continue;
+
+    // 1) ISO YYYY-MM-DD or YYYY/MM/DD
+    const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (isoMatch) {
+      const y = normalizeYear(parseInt(isoMatch[1], 10));
+      const m = parseInt(isoMatch[2], 10);
+      const d = parseInt(isoMatch[3], 10);
+      if (y >= 1990 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+
+    // 2) DD/MM/YYYY or D/M/YYYY or DD-MM-YYYY
+    const dmyMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
+    if (dmyMatch) {
+      const d = parseInt(dmyMatch[1], 10);
+      const m = parseInt(dmyMatch[2], 10);
+      const y = normalizeYear(parseInt(dmyMatch[3], 10));
+      if (y >= 1990 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+
+    // 3) Thai date string (e.g. "29 พ.ย. 2569")
+    for (const [token, m] of THAI_MONTH_MAP) {
+      if (raw.includes(token)) {
+        const yearMatch = raw.match(/(\d{4})/);
+        const dayMatch = raw.match(/^\s*(\d{1,2})\b/);
+        if (yearMatch) {
+          const y = normalizeYear(parseInt(yearMatch[1], 10));
+          const d = dayMatch ? parseInt(dayMatch[1], 10) : 1;
+          if (y >= 1990 && y <= 2100 && d >= 1 && d <= 31) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          }
+        }
+      }
+    }
+
+    // 4) Fallback Date.parse
+    const ts = Date.parse(raw);
+    if (Number.isFinite(ts)) {
+      const dt = new Date(ts);
+      const y = dt.getFullYear();
+      const m = dt.getMonth() + 1;
+      const d = dt.getDate();
+      if (y >= 1990 && y <= 2100) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+  }
+
+  return '';
+}
+
+export function formatThaiDateLabel(isoDate: string): string {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  const yearCe = parseInt(match[1], 10);
+  const monthNum = parseInt(match[2], 10);
+  const dayNum = parseInt(match[3], 10);
+  const thaiMonth = THAI_MONTH_SHORT[monthNum - 1] || match[2];
+  return `${dayNum} ${thaiMonth} ${yearCe + 543}`;
+}
+
 export function formatThaiYearMonthLabel(ym: string): string {
   const match = ym.match(/^(\d{4})-(\d{2})$/);
   if (!match) return ym;
@@ -360,4 +432,3 @@ export function buildYearMonthOptions(
       label: formatThaiYearMonthLabel(ym),
     }));
 }
-

@@ -19,6 +19,7 @@ import {
 import {
   buildYearMonthOptions,
   DMA_OPTIONS,
+  extractIsoDate,
   extractYearMonth,
   formatPipeSpec,
   LeakPhoto,
@@ -113,6 +114,8 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDma, setSelectedDma] = useState<string>('all');
   const [selectedTechnician, setSelectedTechnician] = useState<string>('all');
+  const [tableDateFrom, setTableDateFrom] = useState<string>('');
+  const [tableDateTo, setTableDateTo] = useState<string>('');
   const [tableMonthFrom, setTableMonthFrom] = useState<string>('');
   const [tableMonthTo, setTableMonthTo] = useState<string>('');
   const [severityFilter, setSeverityFilter] = useState<LeakSeverity | 'all'>(
@@ -710,7 +713,10 @@ export default function App() {
       ) {
         return false;
       }
-      if (
+      if (selectedTechnician === '__unassigned__') {
+        const t = (item.technician || '').trim();
+        if (t && t !== 'ยังไม่ได้มอบหมาย') return false;
+      } else if (
         selectedTechnician !== 'all' &&
         (item.technician || '').trim() !== selectedTechnician
       ) {
@@ -742,7 +748,17 @@ export default function App() {
   }, [dmaScopedLeaks, severityFilter]);
 
   const tableFilteredLeaks = useMemo(() => {
-    if (!tableMonthFrom && !tableMonthTo) return filteredLeaks;
+    if (!tableDateFrom && !tableDateTo && !tableMonthFrom && !tableMonthTo) {
+      return filteredLeaks;
+    }
+    const minDate =
+      tableDateFrom && tableDateTo && tableDateFrom > tableDateTo
+        ? tableDateTo
+        : tableDateFrom;
+    const maxDate =
+      tableDateFrom && tableDateTo && tableDateFrom > tableDateTo
+        ? tableDateFrom
+        : tableDateTo;
     const minYm =
       tableMonthFrom && tableMonthTo && tableMonthFrom > tableMonthTo
         ? tableMonthTo
@@ -752,16 +768,33 @@ export default function App() {
         ? tableMonthFrom
         : tableMonthTo;
     return filteredLeaks.filter((item) => {
-      const ym = extractYearMonth(
-        item.reportDate,
-        item.reportedAt || item.updatedAt
-      );
-      if (!ym) return false;
-      if (minYm && ym < minYm) return false;
-      if (maxYm && ym > maxYm) return false;
+      if (minDate || maxDate) {
+        const iso = extractIsoDate(
+          item.reportDate,
+          item.reportedAt || item.updatedAt
+        );
+        if (!iso) return false;
+        if (minDate && iso < minDate) return false;
+        if (maxDate && iso > maxDate) return false;
+      }
+      if (minYm || maxYm) {
+        const ym = extractYearMonth(
+          item.reportDate,
+          item.reportedAt || item.updatedAt
+        );
+        if (!ym) return false;
+        if (minYm && ym < minYm) return false;
+        if (maxYm && ym > maxYm) return false;
+      }
       return true;
     });
-  }, [filteredLeaks, tableMonthFrom, tableMonthTo]);
+  }, [
+    filteredLeaks,
+    tableDateFrom,
+    tableDateTo,
+    tableMonthFrom,
+    tableMonthTo,
+  ]);
 
   // Stats computed from filteredLeaks so selecting a severity displays only that severity
   const stats = useMemo(() => {
@@ -887,6 +920,8 @@ export default function App() {
     setSearchQuery('');
     setSelectedDma('all');
     setSelectedTechnician('all');
+    setTableDateFrom('');
+    setTableDateTo('');
     setTableMonthFrom('');
     setTableMonthTo('');
     setSeverityFilter('all');
@@ -1778,6 +1813,8 @@ export default function App() {
                 searchQuery={searchQuery}
                 selectedDma={selectedDma}
                 selectedTechnician={selectedTechnician}
+                dateFrom={tableDateFrom}
+                dateTo={tableDateTo}
                 monthFrom={tableMonthFrom}
                 monthTo={tableMonthTo}
                 severityFilter={severityFilter}
@@ -1785,6 +1822,8 @@ export default function App() {
                 onSearchChange={setSearchQuery}
                 onDmaChange={handleDmaChange}
                 onTechnicianChange={handleTechnicianChange}
+                onDateFromChange={setTableDateFrom}
+                onDateToChange={setTableDateTo}
                 onMonthFromChange={setTableMonthFrom}
                 onMonthToChange={setTableMonthTo}
                 onSeverityChange={handleSeverityChange}
@@ -1870,6 +1909,8 @@ export default function App() {
             leaks={leaks}
             initialDma={selectedDma}
             initialTechnician={selectedTechnician}
+            initialDateFrom={tableDateFrom}
+            initialDateTo={tableDateTo}
             initialMonthFrom={tableMonthFrom}
             initialMonthTo={tableMonthTo}
             initialSeverity={severityFilter}
