@@ -7,14 +7,23 @@ import {
   MapPin,
   Search,
 } from 'lucide-react';
-import {LeakPoint, LeakSeverity, SEVERITY_LABELS} from '../types/leak';
+import {
+  LeakPoint,
+  LeakSeverity,
+  SEVERITY_ORDER,
+} from '../types/leak';
 import {DmaDonutChart} from './DmaDonutChart';
+import {
+  formatSelectedSeveritiesLabel,
+  isAllSeveritiesSelected,
+  SeverityCheckboxFilter,
+} from './SeverityCheckboxFilter';
 
 interface DashboardSummarySectionProps {
   searchQuery: string;
   selectedDma: string;
   selectedTechnician: string;
-  severityFilter: LeakSeverity | 'all';
+  selectedSeverities: LeakSeverity[];
   allDmaOptions: string[];
   allTechnicianOptions: string[];
   isAdmin: boolean;
@@ -29,14 +38,14 @@ interface DashboardSummarySectionProps {
   onSearchChange: (q: string) => void;
   onDmaChange: (dma: string) => void;
   onTechnicianChange: (tech: string) => void;
-  onSeverityChange: (severity: LeakSeverity | 'all') => void;
+  onSeveritiesChange: (next: LeakSeverity[]) => void;
 }
 
 export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = ({
   searchQuery,
   selectedDma,
   selectedTechnician,
-  severityFilter,
+  selectedSeverities,
   allDmaOptions,
   allTechnicianOptions,
   isAdmin,
@@ -45,15 +54,19 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
   onSearchChange,
   onDmaChange,
   onTechnicianChange,
-  onSeverityChange,
+  onSeveritiesChange,
 }) => {
-  const filterButtons: Array<{key: LeakSeverity | 'all'; label: string}> = [
-    {key: 'all', label: 'ทั้งหมด'},
-    {key: 'low', label: 'ต่ำ (ซึมเล็กน้อย)'},
-    {key: 'moderate', label: 'ปานกลาง (มีน้ำซึมขัง)'},
-    {key: 'critical', label: 'วิกฤต (น้ำพุ่งแรง)'},
-    ...(isAdmin ? [{key: 'resolved' as const, label: 'ซ่อมแล้วเสร็จ'}] : []),
-  ];
+  const allSeveritiesSelected = isAllSeveritiesSelected(
+    selectedSeverities,
+    isAdmin
+  );
+  const handleCardToggle = (key: LeakSeverity) => {
+    if (selectedSeverities.length === 1 && selectedSeverities[0] === key) {
+      onSeveritiesChange([...SEVERITY_ORDER]);
+    } else {
+      onSeveritiesChange([key]);
+    }
+  };
 
   return (
     <section
@@ -120,34 +133,11 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-fit max-w-full">
-          {filterButtons.map((btn) => (
-            <button
-              key={btn.key}
-              type="button"
-              onClick={() => onSeverityChange(btn.key)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                severityFilter === btn.key
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {btn.key === 'low' && (
-                <span className="w-2 h-2 rounded-full bg-yellow-500 shrink-0" />
-              )}
-              {btn.key === 'moderate' && (
-                <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
-              )}
-              {btn.key === 'critical' && (
-                <AlertTriangle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />
-              )}
-              {btn.key === 'resolved' && (
-                <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
-              )}
-              <span>{btn.label}</span>
-            </button>
-          ))}
-        </div>
+        <SeverityCheckboxFilter
+          selectedSeverities={selectedSeverities}
+          isAdmin={isAdmin}
+          onChange={onSeveritiesChange}
+        />
       </div>
 
       {/* Severity KPI Cards */}
@@ -158,9 +148,9 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
       >
         <button
           type="button"
-          onClick={() => onSeverityChange('all')}
+          onClick={() => onSeveritiesChange([...SEVERITY_ORDER])}
           className={`text-left rounded-2xl border border-slate-200/80 dark:border-slate-700/80 border-t-[3px] border-t-[#1976D2] bg-gradient-to-br from-white to-sky-50/80 dark:from-slate-800/90 dark:to-sky-950/40 p-4 transition-all hover:shadow-sm ${
-            severityFilter === 'all' ? 'ring-1 ring-[#1976D2]/30' : ''
+            allSeveritiesSelected ? 'ring-1 ring-[#1976D2]/30' : ''
           }`}
         >
           <div className="flex items-start justify-between gap-2">
@@ -179,9 +169,9 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
               <Droplets className="w-5 h-5" />
             </span>
           </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-700/70 text-[11px] text-slate-500 dark:text-slate-400">
-            {severityFilter !== 'all'
-              ? `กำลังแสดงเฉพาะ: ${SEVERITY_LABELS[severityFilter]}`
+          <div className="mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-700/70 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {!allSeveritiesSelected
+              ? `กำลังแสดง: ${formatSelectedSeveritiesLabel(selectedSeverities, isAdmin)}`
               : selectedDma === 'all'
                 ? 'รายการจุดแตกรั่วตามตัวกรอง'
                 : `รายการจุดแตกรั่วเฉพาะเขต ${selectedDma}`}
@@ -190,14 +180,12 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
 
         <button
           type="button"
-          onClick={() =>
-            onSeverityChange(severityFilter === 'low' ? 'all' : 'low')
-          }
+          onClick={() => handleCardToggle('low')}
           className={`text-left rounded-2xl border border-slate-200/80 dark:border-slate-700/80 border-t-[3px] border-t-[#EAB308] bg-gradient-to-br from-white to-yellow-50/90 dark:from-slate-800/90 dark:to-yellow-950/30 p-4 transition-all hover:shadow-sm ${
-            severityFilter === 'low'
-              ? 'ring-1 ring-[#EAB308]/50'
-              : severityFilter !== 'all'
-                ? 'opacity-65'
+            !selectedSeverities.includes('low')
+              ? 'opacity-65'
+              : !allSeveritiesSelected
+                ? 'ring-1 ring-[#EAB308]/50'
                 : ''
           }`}
         >
@@ -224,14 +212,12 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
 
         <button
           type="button"
-          onClick={() =>
-            onSeverityChange(severityFilter === 'moderate' ? 'all' : 'moderate')
-          }
+          onClick={() => handleCardToggle('moderate')}
           className={`text-left rounded-2xl border border-slate-200/80 dark:border-slate-700/80 border-t-[3px] border-t-[#F97316] bg-gradient-to-br from-white to-orange-50/90 dark:from-slate-800/90 dark:to-orange-950/30 p-4 transition-all hover:shadow-sm ${
-            severityFilter === 'moderate'
-              ? 'ring-1 ring-[#F97316]/50'
-              : severityFilter !== 'all'
-                ? 'opacity-65'
+            !selectedSeverities.includes('moderate')
+              ? 'opacity-65'
+              : !allSeveritiesSelected
+                ? 'ring-1 ring-[#F97316]/50'
                 : ''
           }`}
         >
@@ -258,14 +244,12 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
 
         <button
           type="button"
-          onClick={() =>
-            onSeverityChange(severityFilter === 'critical' ? 'all' : 'critical')
-          }
+          onClick={() => handleCardToggle('critical')}
           className={`text-left rounded-2xl border border-slate-200/80 dark:border-slate-700/80 border-t-[3px] border-t-[#DC2626] bg-gradient-to-br from-white to-red-50/90 dark:from-slate-800/90 dark:to-red-950/35 p-4 transition-all hover:shadow-sm ${
-            severityFilter === 'critical'
-              ? 'ring-1 ring-[#DC2626]/50'
-              : severityFilter !== 'all'
-                ? 'opacity-65'
+            !selectedSeverities.includes('critical')
+              ? 'opacity-65'
+              : !allSeveritiesSelected
+                ? 'ring-1 ring-[#DC2626]/50'
                 : ''
           }`}
         >
@@ -293,16 +277,12 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
         {isAdmin && (
           <button
             type="button"
-            onClick={() =>
-              onSeverityChange(
-                severityFilter === 'resolved' ? 'all' : 'resolved'
-              )
-            }
+            onClick={() => handleCardToggle('resolved')}
             className={`text-left rounded-2xl border border-slate-200/80 dark:border-slate-700/80 border-t-[3px] border-t-[#16A34A] bg-gradient-to-br from-white to-emerald-50/90 dark:from-slate-800/90 dark:to-emerald-950/30 p-4 transition-all hover:shadow-sm ${
-              severityFilter === 'resolved'
-                ? 'ring-1 ring-[#16A34A]/50'
-                : severityFilter !== 'all'
-                  ? 'opacity-65'
+              !selectedSeverities.includes('resolved')
+                ? 'opacity-65'
+                : !allSeveritiesSelected
+                  ? 'ring-1 ring-[#16A34A]/50'
                   : ''
             }`}
           >
@@ -335,11 +315,11 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
           leaks={filteredLeaks}
           selectedDma={selectedDma}
           selectedTechnician={selectedTechnician}
-          severityFilter={severityFilter}
+          selectedSeverities={selectedSeverities}
           searchQuery={searchQuery}
           isAdmin={isAdmin}
           onSelectDma={onDmaChange}
-          onSelectSeverity={onSeverityChange}
+          onSelectSeverities={onSeveritiesChange}
           onClearSearch={() => onSearchChange('')}
           onClearTechnician={() => onTechnicianChange('all')}
         />

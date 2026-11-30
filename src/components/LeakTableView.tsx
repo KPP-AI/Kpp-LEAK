@@ -23,10 +23,13 @@ import {
   parsePipeSpec,
   SEVERITY_COLORS,
   SEVERITY_LABELS,
-  SEVERITY_ORDER,
   TECHNICIAN_TEAM_OPTIONS,
 } from '../types/leak';
 import {LeakPhotoImage} from './LeakPhotoImage';
+import {
+  isAllSeveritiesSelected,
+  SeverityCheckboxFilter,
+} from './SeverityCheckboxFilter';
 
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50] as const;
 
@@ -42,7 +45,8 @@ interface LeakTableViewProps {
   dateTo?: string;
   monthFrom?: string;
   monthTo?: string;
-  severityFilter: LeakSeverity | 'all';
+  selectedSeverities: LeakSeverity[];
+  isAdmin?: boolean;
   hideToolbar?: boolean;
   onSearchChange: (q: string) => void;
   onDmaChange: (dma: string) => void;
@@ -51,7 +55,7 @@ interface LeakTableViewProps {
   onDateToChange?: (isoDate: string) => void;
   onMonthFromChange?: (ym: string) => void;
   onMonthToChange?: (ym: string) => void;
-  onSeverityChange: (severity: LeakSeverity | 'all') => void;
+  onSeveritiesChange: (next: LeakSeverity[]) => void;
   onResetFilters?: () => void;
   onFocusOnMap: (leak: LeakPoint) => void;
   onPinOnMap: (leak: LeakPoint) => void;
@@ -74,7 +78,8 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
   dateTo = '',
   monthFrom = '',
   monthTo = '',
-  severityFilter,
+  selectedSeverities,
+  isAdmin = true,
   hideToolbar = false,
   onSearchChange,
   onDmaChange,
@@ -83,7 +88,7 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
   onDateToChange,
   onMonthFromChange,
   onMonthToChange,
-  onSeverityChange,
+  onSeveritiesChange,
   onResetFilters,
   onFocusOnMap,
   onPinOnMap,
@@ -108,7 +113,7 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
     dateTo,
     monthFrom,
     monthTo,
-    severityFilter,
+    selectedSeverities,
     pageSize,
   ]);
 
@@ -139,7 +144,7 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
     Boolean(dateTo) ||
     Boolean(monthFrom) ||
     Boolean(monthTo) ||
-    severityFilter !== 'all';
+    !isAllSeveritiesSelected(selectedSeverities, isAdmin);
 
   return (
     <div
@@ -336,33 +341,12 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-900 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => onSeverityChange('all')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    severityFilter === 'all'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  ทั้งหมด
-                </button>
-                {SEVERITY_ORDER.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => onSeverityChange(key)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      severityFilter === key
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {SEVERITY_LABELS[key]}
-                  </button>
-                ))}
-              </div>
+              <SeverityCheckboxFilter
+                selectedSeverities={selectedSeverities}
+                isAdmin={isAdmin}
+                onChange={onSeveritiesChange}
+                size="sm"
+              />
 
               {hasActiveFilter && onResetFilters && (
                 <button

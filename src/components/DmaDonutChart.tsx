@@ -15,16 +15,20 @@ import {
   SEVERITY_LABELS,
   SEVERITY_ORDER,
 } from '../types/leak';
+import {
+  formatSelectedSeveritiesLabel,
+  isAllSeveritiesSelected,
+} from './SeverityCheckboxFilter';
 
 interface DmaDonutChartProps {
   leaks: LeakPoint[];
   selectedDma: string;
   selectedTechnician?: string;
-  severityFilter: LeakSeverity | 'all';
+  selectedSeverities: LeakSeverity[];
   searchQuery?: string;
   isAdmin: boolean;
   onSelectDma: (dma: string) => void;
-  onSelectSeverity: (severity: LeakSeverity | 'all') => void;
+  onSelectSeverities: (next: LeakSeverity[]) => void;
   onClearSearch?: () => void;
   onClearTechnician?: () => void;
 }
@@ -130,15 +134,19 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
   leaks,
   selectedDma,
   selectedTechnician = 'all',
-  severityFilter,
+  selectedSeverities,
   searchQuery = '',
   isAdmin,
   onSelectDma,
-  onSelectSeverity,
+  onSelectSeverities,
   onClearSearch,
   onClearTechnician,
 }) => {
   const [mode, setMode] = useState<ChartMode>('dma');
+  const allSeveritiesSelected = isAllSeveritiesSelected(
+    selectedSeverities,
+    isAdmin
+  );
 
   const slices = useMemo<ChartSlice[]>(() => {
     const total = leaks.length;
@@ -249,8 +257,8 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
       ? selectedDma !== 'all'
         ? selectedDma
         : null
-      : severityFilter !== 'all'
-        ? severityFilter
+      : !allSeveritiesSelected && selectedSeverities.length === 1
+        ? selectedSeverities[0]
         : null;
 
   const handleSliceClick = (key: string) => {
@@ -258,8 +266,10 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
     if (mode === 'dma') {
       onSelectDma(selectedDma === key ? 'all' : key);
     } else {
-      onSelectSeverity(
-        severityFilter === key ? 'all' : (key as LeakSeverity)
+      const isSingleTarget =
+        selectedSeverities.length === 1 && selectedSeverities[0] === key;
+      onSelectSeverities(
+        isSingleTarget ? [...SEVERITY_ORDER] : [key as LeakSeverity]
       );
     }
   };
@@ -299,13 +309,13 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
   const hasActiveFilter =
     selectedDma !== 'all' ||
     selectedTechnician !== 'all' ||
-    severityFilter !== 'all' ||
+    !allSeveritiesSelected ||
     searchQuery.trim().length > 0;
 
   const handleResetAllFilters = () => {
     onSelectDma('all');
     onClearTechnician?.();
-    onSelectSeverity('all');
+    onSelectSeverities([...SEVERITY_ORDER]);
     onClearSearch?.();
   };
 
@@ -594,9 +604,7 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-500 dark:text-slate-400">ความเร่งด่วน:</span>
             <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-              {severityFilter === 'all'
-                ? 'ทั้งหมด'
-                : SEVERITY_LABELS[severityFilter]}
+              {formatSelectedSeveritiesLabel(selectedSeverities, isAdmin)}
             </span>
           </div>
           {searchQuery.trim() && (

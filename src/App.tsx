@@ -26,6 +26,7 @@ import {
   LeakPoint,
   LeakSeverity,
   parsePipeSpec,
+  SEVERITY_ORDER,
   TECHNICIAN_TEAM_OPTIONS,
 } from './types/leak';
 import {
@@ -126,8 +127,8 @@ export default function App() {
   const [tableDateTo, setTableDateTo] = useState<string>('');
   const [tableMonthFrom, setTableMonthFrom] = useState<string>('');
   const [tableMonthTo, setTableMonthTo] = useState<string>('');
-  const [severityFilter, setSeverityFilter] = useState<LeakSeverity | 'all'>(
-    'all'
+  const [selectedSeverities, setSelectedSeverities] = useState<LeakSeverity[]>(
+    () => [...SEVERITY_ORDER]
   );
 
   // Drawer & map picking state
@@ -245,11 +246,15 @@ export default function App() {
   useEffect(() => {
     if (!isAdmin) {
       if (activeView !== 'map') setActiveView('map');
-      if (severityFilter === 'resolved') setSeverityFilter('all');
+      setSelectedSeverities((prev) =>
+        prev.length === 1 && prev[0] === 'resolved'
+          ? [...SEVERITY_ORDER]
+          : prev
+      );
       if (reportOpen) setReportOpen(false);
       if (sheetsOpen) setSheetsOpen(false);
     }
-  }, [isAdmin, activeView, severityFilter, reportOpen, sheetsOpen]);
+  }, [isAdmin, activeView, reportOpen, sheetsOpen]);
 
   // Firebase Auth listener for Google Workspace OAuth
   useEffect(() => {
@@ -448,7 +453,9 @@ export default function App() {
     setAdminToken(null);
     setAdminUsername(null);
     setActiveView('map');
-    setSeverityFilter((prev) => (prev === 'resolved' ? 'all' : prev));
+    setSelectedSeverities((prev) =>
+      prev.length === 1 && prev[0] === 'resolved' ? [...SEVERITY_ORDER] : prev
+    );
     setReportOpen(false);
     setSheetsOpen(false);
   }, []);
@@ -785,9 +792,9 @@ export default function App() {
   }, [roleScopedLeaks, searchQuery, selectedDma, selectedTechnician]);
 
   const filteredLeaks = useMemo(() => {
-    if (severityFilter === 'all') return dmaScopedLeaks;
-    return dmaScopedLeaks.filter((item) => item.severity === severityFilter);
-  }, [dmaScopedLeaks, severityFilter]);
+    const activeSet = new Set(selectedSeverities);
+    return dmaScopedLeaks.filter((item) => activeSet.has(item.severity));
+  }, [dmaScopedLeaks, selectedSeverities]);
 
   const tableFilteredLeaks = useMemo(() => {
     if (!tableDateFrom && !tableDateTo && !tableMonthFrom && !tableMonthTo) {
@@ -968,12 +975,12 @@ export default function App() {
     setTableDateTo('');
     setTableMonthFrom('');
     setTableMonthTo('');
-    setSeverityFilter('all');
+    setSelectedSeverities([...SEVERITY_ORDER]);
     setFitBoundsSeq((s) => s + 1);
   }, []);
 
-  const handleSeverityChange = useCallback((nextSeverity: LeakSeverity | 'all') => {
-    setSeverityFilter(nextSeverity);
+  const handleSeveritiesChange = useCallback((nextSeverities: LeakSeverity[]) => {
+    setSelectedSeverities(nextSeverities);
     setFitBoundsSeq((s) => s + 1);
   }, []);
 
@@ -1751,7 +1758,7 @@ export default function App() {
                   searchQuery={searchQuery}
                   selectedDma={selectedDma}
                   selectedTechnician={selectedTechnician}
-                  severityFilter={severityFilter}
+                  selectedSeverities={selectedSeverities}
                   allDmaOptions={allDmaOptions}
                   allTechnicianOptions={allTechnicianOptions}
                   isAdmin={isAdmin}
@@ -1760,7 +1767,7 @@ export default function App() {
                   onSearchChange={setSearchQuery}
                   onDmaChange={handleDmaChange}
                   onTechnicianChange={handleTechnicianChange}
-                  onSeverityChange={handleSeverityChange}
+                  onSeveritiesChange={handleSeveritiesChange}
                 />
               </div>
 
@@ -1846,7 +1853,7 @@ export default function App() {
                   searchQuery={searchQuery}
                   selectedDma={selectedDma}
                   selectedTechnician={selectedTechnician}
-                  severityFilter={severityFilter}
+                  selectedSeverities={selectedSeverities}
                   allDmaOptions={allDmaOptions}
                   allTechnicianOptions={allTechnicianOptions}
                   isAdmin={isAdmin}
@@ -1855,7 +1862,7 @@ export default function App() {
                   onSearchChange={setSearchQuery}
                   onDmaChange={handleDmaChange}
                   onTechnicianChange={handleTechnicianChange}
-                  onSeverityChange={handleSeverityChange}
+                  onSeveritiesChange={handleSeveritiesChange}
                 />
               </div>
               <LeakTableView
@@ -1870,7 +1877,8 @@ export default function App() {
                 dateTo={tableDateTo}
                 monthFrom={tableMonthFrom}
                 monthTo={tableMonthTo}
-                severityFilter={severityFilter}
+                selectedSeverities={selectedSeverities}
+                isAdmin={isAdmin}
                 hideToolbar
                 onSearchChange={setSearchQuery}
                 onDmaChange={handleDmaChange}
@@ -1879,7 +1887,7 @@ export default function App() {
                 onDateToChange={setTableDateTo}
                 onMonthFromChange={setTableMonthFrom}
                 onMonthToChange={setTableMonthTo}
-                onSeverityChange={handleSeverityChange}
+                onSeveritiesChange={handleSeveritiesChange}
                 onResetFilters={handleResetAllFilters}
                 onFocusOnMap={handleFocusLeak}
                 onPinOnMap={handlePinFromList}
@@ -1966,7 +1974,7 @@ export default function App() {
             initialDateTo={tableDateTo}
             initialMonthFrom={tableMonthFrom}
             initialMonthTo={tableMonthTo}
-            initialSeverity={severityFilter}
+            initialSeverities={selectedSeverities}
             initialSearchQuery={searchQuery}
             onClose={() => setReportOpen(false)}
           />

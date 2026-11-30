@@ -29,6 +29,11 @@ import {
   SEVERITY_ORDER,
   TECHNICIAN_TEAM_OPTIONS,
 } from '../types/leak';
+import {
+  formatSelectedSeveritiesLabel,
+  isAllSeveritiesSelected,
+  SeverityCheckboxFilter,
+} from './SeverityCheckboxFilter';
 
 interface ReportExportModalProps {
   isOpen: boolean;
@@ -39,7 +44,7 @@ interface ReportExportModalProps {
   initialDateTo?: string;
   initialMonthFrom?: string;
   initialMonthTo?: string;
-  initialSeverity: LeakSeverity | 'all';
+  initialSeverities: LeakSeverity[];
   initialSearchQuery: string;
   onClose: () => void;
 }
@@ -134,7 +139,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   initialDateTo = '',
   initialMonthFrom = '',
   initialMonthTo = '',
-  initialSeverity,
+  initialSeverities,
   initialSearchQuery,
   onClose,
 }) => {
@@ -147,9 +152,8 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   const [reportMonthFrom, setReportMonthFrom] =
     useState<string>(initialMonthFrom);
   const [reportMonthTo, setReportMonthTo] = useState<string>(initialMonthTo);
-  const [reportSeverity, setReportSeverity] = useState<LeakSeverity | 'all'>(
-    initialSeverity
-  );
+  const [reportSeverities, setReportSeverities] =
+    useState<LeakSeverity[]>(initialSeverities);
   const [reportSearch, setReportSearch] = useState<string>(initialSearchQuery);
   const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
   const [exportingType, setExportingType] = useState<'excel' | 'pdf' | null>(
@@ -170,7 +174,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
       setReportDateTo(initialDateTo);
       setReportMonthFrom(initialMonthFrom);
       setReportMonthTo(initialMonthTo);
-      setReportSeverity(initialSeverity);
+      setReportSeverities(initialSeverities);
       setReportSearch(initialSearchQuery);
       setExportMessage(null);
     }
@@ -182,7 +186,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     initialDateTo,
     initialMonthFrom,
     initialMonthTo,
-    initialSeverity,
+    initialSeverities,
     initialSearchQuery,
   ]);
 
@@ -260,7 +264,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
           if (minYm && ym < minYm) return false;
           if (maxYm && ym > maxYm) return false;
         }
-        if (reportSeverity !== 'all' && item.severity !== reportSeverity) {
+        if (!reportSeverities.includes(item.severity)) {
           return false;
         }
         if (q) {
@@ -298,7 +302,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     reportDateTo,
     reportMonthFrom,
     reportMonthTo,
-    reportSeverity,
+    reportSeverities,
     reportSearch,
   ]);
 
@@ -428,10 +432,9 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     }
     return parts.length > 0 ? parts.join(' · ') : 'ทุกช่วงเวลา';
   }, [reportDateFrom, reportDateTo, reportMonthFrom, reportMonthTo]);
-  const severityScopeLabel =
-    reportSeverity === 'all'
-      ? 'ทุกระดับความเร่งด่วน'
-      : SEVERITY_LABELS[reportSeverity];
+  const severityScopeLabel = isAllSeveritiesSelected(reportSeverities, true)
+    ? 'ทุกระดับความเร่งด่วน'
+    : formatSelectedSeveritiesLabel(reportSeverities, true);
 
   if (!isOpen) return null;
 
@@ -773,21 +776,13 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
               </select>
             </div>
 
-            <select
-              value={reportSeverity}
-              onChange={(e) =>
-                setReportSeverity(e.target.value as LeakSeverity | 'all')
-              }
-              aria-label="กรองระดับความเร่งด่วนสำหรับรายงาน"
-              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-sky-600"
-            >
-              <option value="all">ทุกระดับความเร่งด่วน</option>
-              {SEVERITY_ORDER.map((k) => (
-                <option key={k} value={k}>
-                  {SEVERITY_LABELS[k]}
-                </option>
-              ))}
-            </select>
+            <SeverityCheckboxFilter
+              selectedSeverities={reportSeverities}
+              isAdmin
+              forceLight
+              size="sm"
+              onChange={setReportSeverities}
+            />
 
             <div className="inline-flex flex-wrap items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-800">
               <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
