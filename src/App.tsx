@@ -69,6 +69,7 @@ import {
   RealtimeMutationPayload,
   subscribeRealtimeSync,
 } from './utils/realtimeSync';
+import {dedupePhotos} from './utils/photoUtils';
 import {DashboardSummarySection} from './components/DashboardSummarySection';
 import {LeakMapWorkspace} from './components/LeakMapWorkspace';
 import {LeakDrawer} from './components/LeakDrawer';
@@ -86,6 +87,13 @@ const THEME_PREF_KEY = 'hydropin_theme_v1';
 const APP_LOGO_SRC = '/assets/aistudio/_________________________2e00b14d.png';
 
 type ActiveView = 'map' | 'table';
+
+function normalizeLeakPhotos(leak: LeakPoint): LeakPoint {
+  return {
+    ...leak,
+    photos: dedupePhotos(leak.photos || []),
+  };
+}
 
 export default function App() {
   const [leaks, setLeaks] = useState<LeakPoint[]>([]);
@@ -210,6 +218,8 @@ export default function App() {
   const mapSectionRef = useRef<HTMLDivElement>(null);
   const leaksRef = useRef<LeakPoint[]>([]);
   const syncVersionRef = useRef<number>(0);
+  const appsScriptRunningRef = useRef(false);
+  const appsScriptQueuedReasonRef = useRef<string | null>(null);
   useEffect(() => {
     leaksRef.current = leaks;
   }, [leaks]);
@@ -265,7 +275,7 @@ export default function App() {
       }
 
       if (payload.action === 'upsert' && payload.leak) {
-        const incoming = payload.leak;
+        const incoming = normalizeLeakPhotos(payload.leak);
         setLeaks((prev) => {
           const exists = prev.some((x) => x.id === incoming.id);
           const next = exists
@@ -288,7 +298,7 @@ export default function App() {
         payload.action === 'replace' &&
         Array.isArray(payload.leaks)
       ) {
-        const nextList = payload.leaks;
+        const nextList = payload.leaks.map(normalizeLeakPhotos);
         leaksRef.current = nextList;
         setLeaks(nextList);
         void saveAllLeaks(nextList);
@@ -312,19 +322,21 @@ export default function App() {
   // Load persisted leaks, prefer authoritative live server state if already hydrated, & pull from Apps Script
   useEffect(() => {
     let active = true;
-    loadLeaks().then(async (items) => {
+    loadLeaks().then(async (loadedItems) => {
       if (!active) return;
+      const items = loadedItems.map(normalizeLeakPhotos);
       setLeaks(items);
       leaksRef.current = items;
 
       const srv = await fetchServerLeaks();
       if (!active) return;
-      if (srv.ok && srv.version > 0 && srv.leaks.length > 0) {
+      const serverLeaks = (srv.leaks || []).map(normalizeLeakPhotos);
+      if (srv.ok && srv.version > 0 && serverLeaks.length > 0) {
         syncVersionRef.current = srv.version;
-        leaksRef.current = srv.leaks;
-        setLeaks(srv.leaks);
+        leaksRef.current = serverLeaks;
+        setLeaks(serverLeaks);
         setFitBoundsSeq((s) => s + 1);
-        await saveAllLeaks(srv.leaks);
+        await saveAllLeaks(serverLeaks);
       }
 
       const initialScriptUrl = getSavedAppsScriptUrl();
@@ -332,8 +344,8 @@ export default function App() {
         setIsAutoConnecting(true);
         try {
           const baseItems =
-            srv.ok && srv.version > 0 && srv.leaks.length > 0
-              ? srv.leaks
+            srv.ok && srv.version > 0 && serverLeaks.length > 0
+              ? serverLeaks
               : items;
           const res = await fetchLeaksViaAppsScript(
             initialScriptUrl,
@@ -342,16 +354,18 @@ export default function App() {
           if (!active) return;
           setAppsScriptInfo(res.info);
 
+          const cleanScriptLeaks = res.leaks.map(normalizeLeakPhotos);
+
           // If server wasn't seeded yet, hydrate from Apps Script and seed server for all clients
-          if (srv.version === 0 && res.leaks.length > 0) {
-            await saveAllLeaks(res.leaks);
+          if (srv.version === 0 && cleanScriptLeaks.length > 0) {
+            await saveAllLeaks(cleanScriptLeaks);
             if (!active) return;
-            leaksRef.current = res.leaks;
-            setLeaks(res.leaks);
+            leaksRef.current = cleanScriptLeaks;
+            setLeaks(cleanScriptLeaks);
             setFitBoundsSeq((s) => s + 1);
             const ver = await publishRealtimeMutation({
               action: 'seed_if_empty',
-              leaks: res.leaks,
+              leaks: cleanScriptLeaks,
               reason: 'โหลดข้อมูลจาก Google Sheet',
               silent: true,
             });
@@ -609,52 +623,79 @@ export default function App() {
   }, [pendingSheetSync, connectedSheet, activeSheetTab, accessToken]);
 
   const runAppsScriptSync = useCallback(
-    async (targetLeaks: LeakPoint[], reason: string) => {
+    async (_targetLeaks: LeakPoint[], reason: string) => {
       if (!isValidAppsScriptUrl(appsScriptUrl)) return;
+      if (appsScriptRunningRef.current) {
+        appsScriptQueuedReasonRef.current = reason;
+        return;
+      }
+
+      appsScriptRunningRef.current = true;
       setIsSyncingSheet(true);
       setSheetToast(null);
       try {
-        const res = await syncLeaksViaAppsScript(appsScriptUrl, targetLeaks);
+        let currentReason: string | null = reason;
+        while (currentReason) {
+          const activeReason = currentReason;
+          appsScriptQueuedReasonRef.current = null;
+          const snapshot = leaksRef.current.map(normalizeLeakPhotos);
+          const res = await syncLeaksViaAppsScript(appsScriptUrl, snapshot);
 
-        // Preserve any concurrent real-time updates while attaching uploaded Drive links
-        const drivePhotoByLeakId = new Map(
-          res.updatedLeaks.map((item) => [item.id, item.photos])
-        );
-        const mergedLeaks = leaksRef.current.map((current) => {
-          const syncedPhotos = drivePhotoByLeakId.get(current.id);
-          if (!syncedPhotos) return current;
-          const nextPhotos = current.photos.map((p) => {
-            if (p.driveFileId && p.driveUrl) return p;
-            const match = syncedPhotos.find((sp) => sp.id === p.id);
-            return match || p;
+          // Preserve any concurrent real-time updates while attaching uploaded Drive links
+          const drivePhotoByLeakId = new Map(
+            res.updatedLeaks.map((item) => [
+              item.id,
+              dedupePhotos(item.photos || []),
+            ])
+          );
+          const mergedLeaks = leaksRef.current.map((current) => {
+            const syncedPhotos = drivePhotoByLeakId.get(current.id);
+            if (!syncedPhotos) return normalizeLeakPhotos(current);
+            const nextPhotos = dedupePhotos(
+              (current.photos || []).map((p) => {
+                if (p.driveFileId && p.driveUrl) return p;
+                const match = syncedPhotos.find((sp) => sp.id === p.id);
+                return match
+                  ? {
+                      ...p,
+                      driveFileId: match.driveFileId || p.driveFileId,
+                      driveUrl: match.driveUrl || p.driveUrl,
+                    }
+                  : p;
+              })
+            );
+            return {...current, photos: nextPhotos};
           });
-          return {...current, photos: nextPhotos};
-        });
 
-        await saveAllLeaks(mergedLeaks);
-        leaksRef.current = mergedLeaks;
-        setLeaks(mergedLeaks);
-        setAppsScriptInfo(res.info);
+          await saveAllLeaks(mergedLeaks);
+          leaksRef.current = mergedLeaks;
+          setLeaks(mergedLeaks);
+          setAppsScriptInfo(res.info);
 
-        if (res.uploadedCount > 0) {
-          const ver = await publishRealtimeMutation({
-            action: 'replace',
-            leaks: mergedLeaks,
-            reason,
-            silent: true,
+          if (res.uploadedCount > 0) {
+            const ver = await publishRealtimeMutation({
+              action: 'replace',
+              leaks: mergedLeaks,
+              reason: activeReason,
+              silent: true,
+            });
+            if (ver) {
+              syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+            }
+          }
+
+          setSheetToast({
+            type: 'success',
+            text: `${activeReason}: ${
+              res.uploadedCount > 0
+                ? `อัปโหลดรูป ${res.uploadedCount} ภาพลง Drive และ`
+                : ''
+            }ซิงค์ข้อมูล ${mergedLeaks.length} รายการลง Google Sheet "${res.info.sheetTitle}" อัตโนมัติแล้ว`,
           });
-          if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+          setTimeout(() => setSheetToast(null), 5000);
+
+          currentReason = appsScriptQueuedReasonRef.current;
         }
-
-        setSheetToast({
-          type: 'success',
-          text: `${reason}: ${
-            res.uploadedCount > 0
-              ? `อัปโหลดรูป ${res.uploadedCount} ภาพลง Drive และ`
-              : ''
-          }ซิงค์ข้อมูล ${mergedLeaks.length} รายการลง Google Sheet "${res.info.sheetTitle}" อัตโนมัติแล้ว`,
-        });
-        setTimeout(() => setSheetToast(null), 5000);
       } catch (err) {
         setSheetToast({
           type: 'error',
@@ -664,6 +705,7 @@ export default function App() {
               : 'ซิงค์อัตโนมัติผ่าน Apps Script ไม่สำเร็จ',
         });
       } finally {
+        appsScriptRunningRef.current = false;
         setIsSyncingSheet(false);
       }
     },
@@ -840,11 +882,12 @@ export default function App() {
   const refreshSheetSilently = useCallback(async () => {
     try {
       const srv = await fetchServerLeaks();
-      if (srv.ok && srv.version > syncVersionRef.current && srv.leaks.length > 0) {
+      const serverLeaks = (srv.leaks || []).map(normalizeLeakPhotos);
+      if (srv.ok && srv.version > syncVersionRef.current) {
         syncVersionRef.current = srv.version;
-        leaksRef.current = srv.leaks;
-        setLeaks(srv.leaks);
-        await saveAllLeaks(srv.leaks);
+        leaksRef.current = serverLeaks;
+        setLeaks(serverLeaks);
+        await saveAllLeaks(serverLeaks);
         return;
       }
       if (srv.ok && srv.version > 0) {
@@ -856,10 +899,11 @@ export default function App() {
           leaksRef.current
         );
         setAppsScriptInfo(res.info);
-        if (res.leaks.length > 0) {
-          await saveAllLeaks(res.leaks);
-          leaksRef.current = res.leaks;
-          setLeaks(res.leaks);
+        const cleanScriptLeaks = res.leaks.map(normalizeLeakPhotos);
+        if (cleanScriptLeaks.length > 0) {
+          await saveAllLeaks(cleanScriptLeaks);
+          leaksRef.current = cleanScriptLeaks;
+          setLeaks(cleanScriptLeaks);
         }
         return;
       }
@@ -948,6 +992,7 @@ export default function App() {
         return;
       }
 
+      const cleanSavedPhotos = dedupePhotos(saved.photos || []);
       const finalLeak: LeakPoint =
         !isAdmin && existing
           ? {
@@ -956,10 +1001,13 @@ export default function App() {
               pipeSize: saved.pipeSize,
               pipeSpec: formatPipeSpec(saved.pipeType, saved.pipeSize),
               repairMethod: saved.repairMethod,
-              photos: saved.photos,
+              photos: cleanSavedPhotos,
               updatedAt: saved.updatedAt || new Date().toISOString(),
             }
-          : saved;
+          : {
+              ...saved,
+              photos: cleanSavedPhotos,
+            };
 
       await upsertLeak(finalLeak);
       const exists = Boolean(existing);
@@ -995,13 +1043,14 @@ export default function App() {
           : `บันทึกผลซ่อม/ภาพถ่าย ${finalLeak.dma} · NO.${finalLeak.no}`
         : `เพิ่มรายการใหม่ ${finalLeak.dma} · NO.${finalLeak.no}`;
 
-      void publishRealtimeMutation({
+      const ver = await publishRealtimeMutation({
         action: 'upsert',
         leak: finalLeak,
         reason,
-      }).then((ver) => {
-        if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);
       });
+      if (ver) {
+        syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+      }
 
       if (isValidAppsScriptUrl(appsScriptUrl)) {
         void runAppsScriptSync(nextLeaks, reason);
@@ -1052,14 +1101,15 @@ export default function App() {
         ? `ลบรายการ ${target.dma} · NO.${target.no}`
         : 'ลบรายการจุดแตกรั่ว';
 
-      void publishRealtimeMutation({
+      const ver = await publishRealtimeMutation({
         action: 'delete',
         id,
         reason,
         authToken: adminToken,
-      }).then((ver) => {
-        if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);
       });
+      if (ver) {
+        syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+      }
 
       if (isValidAppsScriptUrl(appsScriptUrl)) {
         void runAppsScriptSync(nextLeaks, reason);
@@ -1102,13 +1152,14 @@ export default function App() {
       setLeaks(nextLeaks);
 
       const reason = `ย้ายพิกัดจุดรั่ว ${updated.dma} · NO.${updated.no}`;
-      void publishRealtimeMutation({
+      const ver = await publishRealtimeMutation({
         action: 'upsert',
         leak: updated,
         reason,
-      }).then((ver) => {
-        if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);
       });
+      if (ver) {
+        syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+      }
 
       if (isValidAppsScriptUrl(appsScriptUrl)) {
         void runAppsScriptSync(nextLeaks, reason);
@@ -1237,24 +1288,26 @@ export default function App() {
   );
 
   const handleImportFromSheet = useCallback(async (loaded: LeakPoint[]) => {
-    await saveAllLeaks(loaded);
-    leaksRef.current = loaded;
-    setLeaks(loaded);
+    const cleanLoaded = loaded.map(normalizeLeakPhotos);
+    await saveAllLeaks(cleanLoaded);
+    leaksRef.current = cleanLoaded;
+    setLeaks(cleanLoaded);
     const ver = await publishRealtimeMutation({
       action: 'replace',
-      leaks: loaded,
+      leaks: cleanLoaded,
       reason: 'นำเข้าข้อมูลจาก Google Sheet',
     });
     if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);
   }, []);
 
   const handleLeaksUpdated = useCallback(async (updated: LeakPoint[]) => {
-    await saveAllLeaks(updated);
-    leaksRef.current = updated;
-    setLeaks(updated);
+    const cleanUpdated = updated.map(normalizeLeakPhotos);
+    await saveAllLeaks(cleanUpdated);
+    leaksRef.current = cleanUpdated;
+    setLeaks(cleanUpdated);
     const ver = await publishRealtimeMutation({
       action: 'replace',
-      leaks: updated,
+      leaks: cleanUpdated,
       reason: 'อัปเดตข้อมูลและภาพถ่ายจาก Google Sheet',
     });
     if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);

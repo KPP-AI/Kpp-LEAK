@@ -1,4 +1,5 @@
 import {LeakPoint} from '../types/leak';
+import {dedupePhotos} from './photoUtils';
 
 export const CLIENT_ID =
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -31,6 +32,13 @@ export interface PublishMutationInput {
   authToken?: string | null;
 }
 
+function cleanLeakForSync(leak: LeakPoint): LeakPoint {
+  return {
+    ...leak,
+    photos: dedupePhotos(leak.photos || []),
+  };
+}
+
 let sharedChannel: BroadcastChannel | null = null;
 function getChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null;
@@ -42,6 +50,26 @@ function getChannel(): BroadcastChannel | null {
     }
   }
   return sharedChannel;
+}
+
+export async function fetchServerVersion(): Promise<{
+  ok: boolean;
+  version: number;
+}> {
+  try {
+    const res = await fetch('/api/leaks/version', {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!res.ok) return {ok: false, version: 0};
+    const data = (await res.json()) as {ok?: boolean; version?: number};
+    return {
+      ok: Boolean(data?.ok),
+      version: typeof data?.version === 'number' ? data.version : 0,
+    };
+  } catch {
+    return {ok: false, version: 0};
+  }
 }
 
 export async function fetchServerLeaks(): Promise<{
@@ -60,10 +88,11 @@ export async function fetchServerLeaks(): Promise<{
       version?: number;
       leaks?: LeakPoint[];
     };
+    const rawLeaks = Array.isArray(data?.leaks) ? data.leaks : [];
     return {
       ok: Boolean(data?.ok),
       version: typeof data?.version === 'number' ? data.version : 0,
-      leaks: Array.isArray(data?.leaks) ? data.leaks : [],
+      leaks: rawLeaks.map(cleanLeakForSync),
     };
   } catch {
     return {ok: false, version: 0, leaks: []};
@@ -73,6 +102,9 @@ export async function fetchServerLeaks(): Promise<{
 export async function publishRealtimeMutation(
   input: PublishMutationInput
 ): Promise<number | null> {
+  const cleanLeak = input.leak ? cleanLeakForSync(input.leak) : undefined;
+  const cleanLeaks = input.leaks ? input.leaks.map(cleanLeakForSync) : undefined;
+
   // 1) Instant same-browser tab-to-tab broadcast
   if (input.action !== 'seed_if_empty') {
     const ch = getChannel();
@@ -81,9 +113,9 @@ export async function publishRealtimeMutation(
         ch.postMessage({
           action: input.action,
           version: 0,
-          leak: input.leak,
+          leak: cleanLeak,
           id: input.id,
-          leaks: input.leaks,
+          leaks: cleanLeaks,
           sourceClientId: CLIENT_ID,
           reason: input.reason,
           silent: input.silent,
@@ -110,9 +142,9 @@ export async function publishRealtimeMutation(
       cache: 'no-store',
       body: JSON.stringify({
         action: input.action,
-        leak: input.leak,
+        leak: cleanLeak,
         id: input.id,
-        leaks: input.leaks,
+        leaks: cleanLeaks,
         sourceClientId: CLIENT_ID,
         reason: input.reason,
         silent: input.silent,
@@ -143,6 +175,16 @@ export function subscribeRealtimeSync(options: {
     }
     checkingServer = true;
     try {
+      // Check lightweight version endpoint first when no explicit minVersion was passed
+      let knownServerVersion = minVersion;
+      if (typeof knownServerVersion !== 'number') {
+        const verRes = await fetchServerVersion();
+        if (!verRes.ok || verRes.version <= currentLocal) {
+          return;
+        }
+        knownServerVersion = verRes.version;
+      }
+
       const srv = await fetchServerLeaks();
       if (
         !closed &&
@@ -207,21 +249,30 @@ export function subscribeRealtimeSync(options: {
     });
   }
 
-  // Catch up immediately when returning to tab or regaining network
+  // Catch up immediately when returning to tab, regaining network, or restoring mobile Safari page
   const onFocusOrVisible = () => {
     if (document.visibilityState === 'hidden') return;
     void syncFromServerIfNewer();
   };
   window.addEventListener('focus', onFocusOrVisible);
   window.addEventListener('online', onFocusOrVisible);
+  window.addEventListener('pageshow', onFocusOrVisible);
   document.addEventListener('visibilitychange', onFocusOrVisible);
+
+  // Lightweight safety poll every 6s while visible so mobile/desktop never drift if SSE drops
+  const pollTimer = window.setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    void syncFromServerIfNewer();
+  }, 6000);
 
   return () => {
     closed = true;
+    window.clearInterval(pollTimer);
     ch?.removeEventListener('message', onChannelMessage);
     eventSource?.close();
     window.removeEventListener('focus', onFocusOrVisible);
     window.removeEventListener('online', onFocusOrVisible);
+    window.removeEventListener('pageshow', onFocusOrVisible);
     document.removeEventListener('visibilitychange', onFocusOrVisible);
   };
 }

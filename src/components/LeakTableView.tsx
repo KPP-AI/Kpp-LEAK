@@ -26,6 +26,7 @@ import {
   SEVERITY_ORDER,
   TECHNICIAN_TEAM_OPTIONS,
 } from '../types/leak';
+import {LeakPhotoImage} from './LeakPhotoImage';
 
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50] as const;
 
@@ -511,10 +512,9 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
                               }
                               className="inline-flex items-center gap-2 group"
                             >
-                              <img
-                                src={leak.photos[0].url}
+                              <LeakPhotoImage
+                                photo={leak.photos[0]}
                                 alt={leak.photos[0].caption || leak.no}
-                                referrerPolicy="no-referrer"
                                 className="w-9 h-7 rounded object-cover border border-slate-200 dark:border-slate-700 group-hover:ring-2 group-hover:ring-sky-500 transition-all"
                               />
                               <span className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">

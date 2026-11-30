@@ -7,6 +7,7 @@ import {
   SEVERITY_LABELS,
 } from '../types/leak';
 import {moveFileToDriveFolder} from './googleDrive';
+import {dedupePhotos, mergeDriveAndLocalPhotos} from './photoUtils';
 
 export const SHEET_HEADERS = [
   'DMA',
@@ -77,7 +78,7 @@ function parseDrivePhotoLinks(cellText: string, rowIndex: number): LeakPhoto[] {
   if (!matches || matches.length === 0) return [];
   const now = new Date().toISOString();
 
-  return matches.map((driveUrl, idx) => {
+  const parsed = matches.map((driveUrl, idx) => {
     const idMatch =
       driveUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
       driveUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
@@ -89,13 +90,15 @@ function parseDrivePhotoLinks(cellText: string, rowIndex: number): LeakPhoto[] {
     return {
       id: `photo-drive-${rowIndex}-${idx}-${driveFileId || idx}`,
       url: previewUrl,
-      stage: 'before',
+      stage: 'before' as const,
       caption: 'ภาพจาก Google Drive',
       addedAt: now,
       driveFileId,
       driveUrl,
     };
   });
+
+  return dedupePhotos(parsed);
 }
 
 export function leakToSheetRow(leak: LeakPoint): string[] {
@@ -242,17 +245,9 @@ export function sheetRowsToLeaks(
     );
 
     const drivePhotos = parseDrivePhotoLinks(row[colPhotos] || '', i);
-    const resolvedPhotos =
-      matchedLocal && matchedLocal.photos.length > 0
-        ? matchedLocal.photos.map((localPhoto, idx) => {
-            if (localPhoto.driveUrl || !drivePhotos[idx]) return localPhoto;
-            return {
-              ...localPhoto,
-              driveFileId: drivePhotos[idx].driveFileId,
-              driveUrl: drivePhotos[idx].driveUrl,
-            };
-          })
-        : drivePhotos;
+    const resolvedPhotos = matchedLocal
+      ? mergeDriveAndLocalPhotos(drivePhotos, matchedLocal.photos)
+      : drivePhotos;
 
     const legacyStatusVal =
       colLegacyStatus >= 0 ? row[colLegacyStatus] || '' : '';

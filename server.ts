@@ -87,8 +87,20 @@ function verifySessionToken(
   }
 }
 
+interface ServerPhotoRecord {
+  id?: string;
+  url?: string;
+  driveFileId?: string;
+  driveUrl?: string;
+  stage?: string;
+  caption?: string;
+  addedAt?: string;
+  [key: string]: unknown;
+}
+
 interface ServerLeakRecord {
   id: string;
+  photos?: ServerPhotoRecord[];
   [key: string]: unknown;
 }
 
@@ -104,10 +116,176 @@ interface RealtimeBroadcastPayload {
   timestamp: string;
 }
 
+const DATA_DIR = path.join(ROOT_DIR, '.data');
+const STORE_FILE_PATH = path.join(DATA_DIR, 'leaks-store.json');
+
+function extractServerDriveId(url?: string): string | undefined {
+  if (!url) return undefined;
+  const match =
+    url.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
+    url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match?.[1];
+}
+
+function getServerPhotoContentKey(url?: string): string {
+  const raw = (url || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('data:image/')) {
+    const commaIdx = raw.indexOf(',');
+    const payload = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+    const len = payload.length;
+    const midStart = Math.max(0, Math.floor(len / 2) - 48);
+    return `data:${len}:${payload.slice(0, 96)}:${payload.slice(midStart, midStart + 96)}:${payload.slice(-96)}`;
+  }
+  const driveId = extractServerDriveId(raw);
+  if (driveId) return `drive:${driveId}`;
+  return `url:${raw}`;
+}
+
+function dedupeServerPhotos(photos: unknown): ServerPhotoRecord[] {
+  if (!Array.isArray(photos)) return [];
+  const result: ServerPhotoRecord[] = [];
+  const byDriveId = new Map<string, number>();
+  const byContentKey = new Map<string, number>();
+  const byId = new Map<string, number>();
+
+  for (const raw of photos) {
+    if (!raw || typeof raw !== 'object') continue;
+    const p = raw as ServerPhotoRecord;
+    const url = typeof p.url === 'string' ? p.url.trim() : '';
+    const driveUrl = typeof p.driveUrl === 'string' ? p.driveUrl.trim() : '';
+    const driveFileId =
+      (typeof p.driveFileId === 'string' ? p.driveFileId.trim() : '') ||
+      extractServerDriveId(driveUrl) ||
+      extractServerDriveId(url);
+
+    if (!url && !driveUrl && !driveFileId) continue;
+
+    const clean: ServerPhotoRecord = {
+      ...p,
+      url:
+        url ||
+        (driveFileId
+          ? `https://drive.google.com/thumbnail?id=${driveFileId}&sz=w1000`
+          : driveUrl),
+      ...(driveFileId ? {driveFileId} : {}),
+      ...(driveUrl ? {driveUrl} : {}),
+    };
+
+    const contentKey = getServerPhotoContentKey(
+      typeof clean.url === 'string' ? clean.url : ''
+    );
+    const idKey = typeof clean.id === 'string' ? clean.id.trim() : '';
+
+    let existingIdx: number | undefined;
+    if (driveFileId && byDriveId.has(driveFileId)) {
+      existingIdx = byDriveId.get(driveFileId);
+    } else if (contentKey && byContentKey.has(contentKey)) {
+      existingIdx = byContentKey.get(contentKey);
+    } else if (idKey && byId.has(idKey)) {
+      existingIdx = byId.get(idKey);
+    }
+
+    if (existingIdx !== undefined) {
+      const existing = result[existingIdx];
+      const existingUrl = typeof existing.url === 'string' ? existing.url : '';
+      const cleanUrl = typeof clean.url === 'string' ? clean.url : '';
+      const mergedUrl = existingUrl.startsWith('data:image/')
+        ? existingUrl
+        : cleanUrl.startsWith('data:image/')
+          ? cleanUrl
+          : existingUrl || cleanUrl;
+      result[existingIdx] = {
+        ...existing,
+        url: mergedUrl,
+        driveFileId: existing.driveFileId || clean.driveFileId,
+        driveUrl: existing.driveUrl || clean.driveUrl,
+        caption: existing.caption || clean.caption,
+        stage: existing.stage || clean.stage,
+      };
+      if (driveFileId) byDriveId.set(driveFileId, existingIdx);
+      if (contentKey) byContentKey.set(contentKey, existingIdx);
+      if (idKey) byId.set(idKey, existingIdx);
+      continue;
+    }
+
+    const nextIdx = result.length;
+    result.push(clean);
+    if (driveFileId) byDriveId.set(driveFileId, nextIdx);
+    if (contentKey) byContentKey.set(contentKey, nextIdx);
+    if (idKey) byId.set(idKey, nextIdx);
+  }
+
+  return result;
+}
+
+function normalizeServerLeak(leak: ServerLeakRecord): ServerLeakRecord {
+  return {
+    ...leak,
+    photos: dedupeServerPhotos(leak.photos),
+  };
+}
+
 let serverLeaks: ServerLeakRecord[] = [];
 let serverVersion = 0;
 let serverUpdatedAt = new Date().toISOString();
 const sseClients = new Set<Response>();
+
+function loadPersistedStore(): void {
+  try {
+    if (!fs.existsSync(STORE_FILE_PATH)) return;
+    const raw = fs.readFileSync(STORE_FILE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      version?: number;
+      updatedAt?: string;
+      leaks?: ServerLeakRecord[];
+    };
+    if (Array.isArray(parsed?.leaks)) {
+      serverLeaks = parsed.leaks
+        .filter(
+          (item): item is ServerLeakRecord =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof item.id === 'string' &&
+            item.id.trim().length > 0
+        )
+        .map(normalizeServerLeak);
+      serverVersion =
+        typeof parsed.version === 'number' && parsed.version > 0
+          ? parsed.version
+          : serverLeaks.length > 0
+            ? 1
+            : 0;
+      serverUpdatedAt =
+        typeof parsed.updatedAt === 'string' && parsed.updatedAt
+          ? parsed.updatedAt
+          : new Date().toISOString();
+    }
+  } catch (err) {
+    console.warn('Could not load persisted leak store:', err);
+  }
+}
+
+function savePersistedStore(): void {
+  try {
+    fs.mkdirSync(DATA_DIR, {recursive: true});
+    const tmpPath = `${STORE_FILE_PATH}.tmp`;
+    fs.writeFileSync(
+      tmpPath,
+      JSON.stringify({
+        version: serverVersion,
+        updatedAt: serverUpdatedAt,
+        leaks: serverLeaks,
+      }),
+      'utf8'
+    );
+    fs.renameSync(tmpPath, STORE_FILE_PATH);
+  } catch (err) {
+    console.warn('Could not persist leak store:', err);
+  }
+}
+
+loadPersistedStore();
 
 function broadcastLeakEvent(payload: RealtimeBroadcastPayload): void {
   const serialized = `event: leak_sync\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -122,7 +300,7 @@ function broadcastLeakEvent(payload: RealtimeBroadcastPayload): void {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({limit: '15mb'}));
+  app.use(express.json({limit: '50mb'}));
 
   app.get('/api/realtime/stream', (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -151,6 +329,15 @@ async function startServer() {
     req.on('close', () => {
       clearInterval(heartbeat);
       sseClients.delete(res);
+    });
+  });
+
+  app.get('/api/leaks/version', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      version: serverVersion,
+      updatedAt: serverUpdatedAt,
     });
   });
 
@@ -189,14 +376,17 @@ async function startServer() {
         Array.isArray(body?.leaks) &&
         body.leaks.length > 0
       ) {
-        serverLeaks = body.leaks.filter(
-          (item): item is ServerLeakRecord =>
-            Boolean(item) &&
-            typeof item === 'object' &&
-            typeof (item as ServerLeakRecord).id === 'string'
-        );
+        serverLeaks = body.leaks
+          .filter(
+            (item): item is ServerLeakRecord =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as ServerLeakRecord).id === 'string'
+          )
+          .map(normalizeServerLeak);
         serverVersion = 1;
         serverUpdatedAt = new Date().toISOString();
+        savePersistedStore();
         broadcastLeakEvent({
           action: 'replace',
           version: serverVersion,
@@ -212,12 +402,18 @@ async function startServer() {
     }
 
     if (action === 'upsert') {
-      const leak = body?.leak as ServerLeakRecord | undefined;
-      if (!leak || typeof leak !== 'object' || typeof leak.id !== 'string' || !leak.id.trim()) {
+      const rawLeak = body?.leak as ServerLeakRecord | undefined;
+      if (
+        !rawLeak ||
+        typeof rawLeak !== 'object' ||
+        typeof rawLeak.id !== 'string' ||
+        !rawLeak.id.trim()
+      ) {
         res.status(400).json({ok: false, error: 'Invalid leak payload'});
         return;
       }
 
+      const leak = normalizeServerLeak(rawLeak);
       const idx = serverLeaks.findIndex((item) => item.id === leak.id);
       if (idx >= 0) {
         serverLeaks = serverLeaks.map((item) =>
@@ -229,6 +425,7 @@ async function startServer() {
 
       serverVersion += 1;
       serverUpdatedAt = new Date().toISOString();
+      savePersistedStore();
       broadcastLeakEvent({
         action: 'upsert',
         version: serverVersion,
@@ -262,6 +459,7 @@ async function startServer() {
       serverLeaks = serverLeaks.filter((item) => item.id !== id);
       serverVersion += 1;
       serverUpdatedAt = new Date().toISOString();
+      savePersistedStore();
       broadcastLeakEvent({
         action: 'delete',
         version: serverVersion,
@@ -280,14 +478,17 @@ async function startServer() {
         res.status(400).json({ok: false, error: 'Invalid leaks list'});
         return;
       }
-      serverLeaks = body.leaks.filter(
-        (item): item is ServerLeakRecord =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as ServerLeakRecord).id === 'string'
-      );
+      serverLeaks = body.leaks
+        .filter(
+          (item): item is ServerLeakRecord =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as ServerLeakRecord).id === 'string'
+        )
+        .map(normalizeServerLeak);
       serverVersion += 1;
       serverUpdatedAt = new Date().toISOString();
+      savePersistedStore();
       broadcastLeakEvent({
         action: 'replace',
         version: serverVersion,

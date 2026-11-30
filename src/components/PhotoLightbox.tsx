@@ -1,6 +1,7 @@
 import React, {useEffect} from 'react';
 import {ChevronLeft, ChevronRight, X} from 'lucide-react';
 import {LeakPhoto, PHOTO_STAGE_LABELS} from '../types/leak';
+import {LeakPhotoImage} from './LeakPhotoImage';
 
 interface PhotoLightboxProps {
   photos: LeakPhoto[];
@@ -75,10 +76,9 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
           </button>
         )}
 
-        <img
-          src={current.url}
+        <LeakPhotoImage
+          photo={current}
           alt={current.caption || title}
-          referrerPolicy="no-referrer"
           className="max-h-full max-w-full object-contain rounded-lg shadow-2xl"
         />
 

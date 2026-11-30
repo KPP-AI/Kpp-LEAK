@@ -22,6 +22,7 @@ import {
   SEVERITY_LABELS,
 } from '../types/leak';
 import {PlaceSearchBox} from './PlaceSearchBox';
+import {LeakPhotoImage} from './LeakPhotoImage';
 
 export type MapTypeOption = 'roadmap' | 'satellite' | 'hybrid' | 'terrain';
 
@@ -798,13 +799,12 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
                   }
                   className="relative w-20 h-20 sm:w-full sm:h-32 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 group"
                 >
-                  <img
-                    src={selectedLeak.photos[0].url}
+                  <LeakPhotoImage
+                    photo={selectedLeak.photos[0]}
                     alt={
                       selectedLeak.photos[0].caption ||
                       `${selectedLeak.dma} #${selectedLeak.no}`
                     }
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                   />
                   <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/65 text-white text-[10px] font-medium inline-flex items-center gap-0.5">

@@ -1,6 +1,7 @@
 import {formatPipeSpec, LeakPoint, SEVERITY_LABELS} from '../types/leak';
 import {DEFAULT_DRIVE_FOLDER_ID} from './googleDrive';
 import {sheetRowsToLeaks} from './googleSheets';
+import {dedupePhotos} from './photoUtils';
 
 export const APPS_SCRIPT_URL_STORAGE_KEY = 'hydropin_apps_script_url_v1';
 const APPS_SCRIPT_DISCONNECTED_SENTINEL = '__DISCONNECTED__';
@@ -135,8 +136,9 @@ export async function syncLeaksViaAppsScript(
           ? `${leak.locationName} (${coords})`
           : coords || leak.locationName || '';
 
+      const uniquePhotos = dedupePhotos(leak.photos || []);
       const photosPayload = await Promise.all(
-        leak.photos.map(async (photo, idx) => {
+        uniquePhotos.map(async (photo, idx) => {
           if (photo.driveFileId && photo.driveUrl) {
             return {
               id: photo.id,
@@ -224,16 +226,18 @@ export async function syncLeaksViaAppsScript(
 
   const updatedLeaks = leaks.map((leak) => {
     let changed = false;
-    const nextPhotos = leak.photos.map((photo) => {
-      const uploaded = uploadedMap[`${leak.id}::${photo.id}`];
-      if (!uploaded) return photo;
-      changed = true;
-      return {
-        ...photo,
-        driveFileId: uploaded.driveFileId,
-        driveUrl: uploaded.driveUrl,
-      };
-    });
+    const nextPhotos = dedupePhotos(
+      (leak.photos || []).map((photo) => {
+        const uploaded = uploadedMap[`${leak.id}::${photo.id}`];
+        if (!uploaded) return photo;
+        changed = true;
+        return {
+          ...photo,
+          driveFileId: uploaded.driveFileId,
+          driveUrl: uploaded.driveUrl,
+        };
+      })
+    );
     return changed ? {...leak, photos: nextPhotos} : leak;
   });
 

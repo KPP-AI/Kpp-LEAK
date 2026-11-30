@@ -1,4 +1,5 @@
 import {LeakPhoto, LeakPoint} from '../types/leak';
+import {dedupePhotos} from './photoUtils';
 
 export const DEFAULT_DRIVE_FOLDER_ID = '15G6uPSGwvr2aPellgNSsvNU7g2O96pPS';
 export const DEFAULT_DRIVE_FOLDER_URL = `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}`;
@@ -103,10 +104,14 @@ export async function uploadPendingPhotosForLeaks(
 
   for (const leak of leaks) {
     let changed = false;
+    const uniquePhotos = dedupePhotos(leak.photos || []);
+    if (uniquePhotos.length !== (leak.photos || []).length) {
+      changed = true;
+    }
     const nextPhotos: LeakPhoto[] = [];
 
-    for (let i = 0; i < leak.photos.length; i++) {
-      const photo = leak.photos[i];
+    for (let i = 0; i < uniquePhotos.length; i++) {
+      const photo = uniquePhotos[i];
       if (photo.driveFileId && photo.driveUrl) {
         nextPhotos.push(photo);
         continue;
@@ -132,7 +137,9 @@ export async function uploadPendingPhotosForLeaks(
       });
     }
 
-    updatedLeaks.push(changed ? {...leak, photos: nextPhotos} : leak);
+    updatedLeaks.push(
+      changed ? {...leak, photos: dedupePhotos(nextPhotos)} : leak
+    );
   }
 
   return {updatedLeaks, uploadedCount};

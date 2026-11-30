@@ -1,4 +1,5 @@
 import {formatPipeSpec, LeakPoint, parsePipeSpec} from '../types/leak';
+import {dedupePhotos} from './photoUtils';
 
 const DB_NAME = 'hydropin_gis_db';
 const DB_VERSION = 1;
@@ -128,6 +129,7 @@ function normalizeLeak(item: LeakPoint): LeakPoint {
     pipeType,
     pipeSize,
     pipeSpec: item.pipeSpec || formatPipeSpec(pipeType, pipeSize),
+    photos: dedupePhotos(item.photos || []),
     severity: resolvedSeverity,
     reportDate:
       item.reportDate ||
@@ -241,16 +243,18 @@ export async function deleteLeakById(id: string): Promise<void> {
 
 export function compressImageFile(
   file: File,
-  maxDim = 1280,
-  quality = 0.82
+  maxDim = 1024,
+  quality = 0.78
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ภาพได้'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('รูปแบบภาพไม่ถูกต้อง'));
-      img.onload = () => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('รูปแบบภาพไม่ถูกต้อง'));
+    };
+    img.onload = () => {
+      try {
         let {width, height} = img;
         if (width > maxDim || height > maxDim) {
           if (width >= height) {
@@ -266,14 +270,24 @@ export function compressImageFile(
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(reader.result as string);
+          URL.revokeObjectURL(objectUrl);
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ภาพได้'));
+          reader.readAsDataURL(file);
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = reader.result as string;
+        const compressed = canvas.toDataURL('image/jpeg', quality);
+        URL.revokeObjectURL(objectUrl);
+        resolve(compressed);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(
+          err instanceof Error ? err : new Error('ไม่สามารถประมวลผลภาพได้')
+        );
+      }
     };
-    reader.readAsDataURL(file);
+    img.src = objectUrl;
   });
 }

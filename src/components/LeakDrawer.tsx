@@ -28,6 +28,8 @@ import {
   TECHNICIAN_TEAM_OPTIONS,
 } from '../types/leak';
 import {compressImageFile} from '../utils/storage';
+import {dedupePhotos} from '../utils/photoUtils';
+import {LeakPhotoImage} from './LeakPhotoImage';
 
 export function getNextNoForDma(targetDma: string, items: LeakPoint[]): string {
   const normTarget = targetDma.trim().toUpperCase();
@@ -94,11 +96,14 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
   const [photos, setPhotos] = useState<LeakPhoto[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [isCompressing, setIsCompressing] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const photosRef = useRef<LeakPhoto[]>(photos);
+  photosRef.current = photos;
 
   const isEditing = Boolean(
     initialLeak && leaks.some((l) => l.id === initialLeak.id)
@@ -108,6 +113,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
     if (!isOpen) return;
     setFormError(null);
     setUploadError(null);
+    setUploadNotice(null);
 
     if (initialLeak) {
       const targetDma = initialLeak.dma || 'DMA-01';
@@ -137,7 +143,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
           : initialLeak.technician
       );
       setSeverity(initialLeak.severity || 'moderate');
-      setPhotos(initialLeak.photos || []);
+      setPhotos(dedupePhotos(initialLeak.photos || []));
     } else {
       const startDma =
         defaultDma && defaultDma !== 'all'
@@ -177,6 +183,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
 
   const buildDraftRecord = (): LeakPoint => {
     const now = new Date().toISOString();
+    const uniquePhotos = dedupePhotos(photos);
     if (isLockedForGuest && initialLeak) {
       const nextPipeType = pipeType.trim();
       const nextPipeSize = pipeSize.trim();
@@ -186,7 +193,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
         pipeSize: nextPipeSize,
         pipeSpec: formatPipeSpec(nextPipeType, nextPipeSize),
         repairMethod: repairMethod.trim(),
-        photos,
+        photos: uniquePhotos,
         updatedAt: now,
       };
     }
@@ -211,7 +218,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
       repairMethod: repairMethod.trim(),
       technician: technician.trim(),
       severity,
-      photos,
+      photos: uniquePhotos,
       reportedAt: initialLeak?.reportedAt || now,
       updatedAt: now,
     };
@@ -220,6 +227,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setUploadError(null);
+    setUploadNotice(null);
     setIsCompressing(true);
 
     try {
@@ -238,7 +246,15 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
       if (added.length === 0) {
         setUploadError('กรุณาเลือกไฟล์รูปภาพ (.jpg, .png, .webp)');
       } else {
-        setPhotos((prev) => [...prev, ...added]);
+        const totalBeforeDedupe = photosRef.current.length + added.length;
+        const dedupedPreview = dedupePhotos([...photosRef.current, ...added]);
+        const skippedCount = totalBeforeDedupe - dedupedPreview.length;
+        setPhotos((prev) => dedupePhotos([...prev, ...added]));
+        if (skippedCount > 0) {
+          setUploadNotice(
+            `ตรวจพบภาพซ้ำกัน ${skippedCount} รูป ระบบคัดออกให้โดยอัตโนมัติเพื่อไม่ให้รูปซ้ำ`
+          );
+        }
       }
     } catch {
       setUploadError('เกิดข้อผิดพลาดระหว่างประมวลผลรูปภาพ');
@@ -709,6 +725,11 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
               {uploadError && (
                 <p className="text-xs text-red-600">{uploadError}</p>
               )}
+              {uploadNotice && (
+                <p className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                  {uploadNotice}
+                </p>
+              )}
 
               {photos.length > 0 && (
                 <div className="space-y-2.5">
@@ -728,10 +749,9 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
                         }
                         className="relative w-20 h-16 rounded-md overflow-hidden bg-slate-100 shrink-0 group"
                       >
-                        <img
-                          src={photo.url}
+                        <LeakPhotoImage
+                          photo={photo}
                           alt={photo.caption || 'ภาพหน้างาน'}
-                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
                         <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
