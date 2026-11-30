@@ -2,8 +2,10 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Camera,
   Crosshair,
+  Download,
   Lock,
   LogIn,
   MapPin,
@@ -21,6 +23,7 @@ interface LandingPageProps {
   onEnterMain: () => void;
   onEnterAndPin: () => void;
   onOpenAdminLogin: () => void;
+  onOpenManual: (autoDownload?: boolean) => void;
 }
 
 const APP_LOGO_SRC = '/assets/aistudio/_________________________2e00b14d.png';
@@ -35,6 +38,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onEnterMain,
   onEnterAndPin,
   onOpenAdminLogin,
+  onOpenManual,
 }) => {
   return (
     <div className="min-h-dvh flex flex-col bg-gradient-to-b from-[#EFF6FF] via-[#F5F9FF] to-[#E6F0FC] dark:from-[#060D1A] dark:via-[#0B1528] dark:to-[#0F1E36] text-slate-900 dark:text-slate-100 relative overflow-x-hidden">
@@ -197,6 +201,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </button>
             </div>
 
+            {/* User Manual PDF Download Strip */}
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onOpenManual(false)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50/90 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 border border-sky-200 dark:border-sky-800 text-[#0A4DA2] dark:text-sky-300 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>อ่านคู่มือการใช้งาน</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenManual(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/90 dark:bg-slate-800/90 hover:bg-sky-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0A4DA2] dark:text-sky-400 shrink-0" />
+                <span>ดาวน์โหลดคู่มือ (PDF)</span>
+              </button>
+            </div>
+
             {/* Compact 3-Item Capability Strip */}
             <div className="grid grid-cols-3 gap-1.5 sm:gap-3 pt-1 sm:pt-2 max-w-xl mx-auto md:mx-0">
               <div className="rounded-xl bg-white/80 dark:bg-slate-900/75 border border-slate-200/80 dark:border-slate-800 px-2 py-2 sm:px-3 sm:py-2.5 text-center md:text-left">
@@ -232,6 +256,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
       </main>
+
+      {/* Modest Developer Attribution Footer */}
+      <footer className="relative z-10 py-2.5 sm:py-3 px-4 text-center border-t border-slate-200/70 dark:border-slate-800/70 bg-white/45 dark:bg-slate-950/45 backdrop-blur-[2px]">
+        <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย
+          <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-700">
+            ·
+          </span>
+          <span className="block sm:inline">#นายสามารถ บุญกัน นายช่างโยธา 6</span>
+        </p>
+      </footer>
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {User} from 'firebase/auth';
 import {
+  BookOpen,
   CloudUpload,
   Code2,
   Crosshair,
@@ -77,6 +78,7 @@ import {PhotoLightbox} from './components/PhotoLightbox';
 import {AdminLoginModal} from './components/AdminLoginModal';
 import {AppTheme, HeaderQuickControls} from './components/HeaderQuickControls';
 import {LandingPage} from './components/LandingPage';
+import {UserManualModal} from './components/UserManualModal';
 
 const SHEET_PREF_KEY = 'hydropin_sheet_pref_v1';
 const THEME_PREF_KEY = 'hydropin_theme_v1';
@@ -138,6 +140,8 @@ export default function App() {
 
   const [reportOpen, setReportOpen] = useState(false);
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualAutoDownload, setManualAutoDownload] = useState(false);
 
   // Google Sheets OAuth & Sync State
   const [googleUser, setGoogleUser] = useState<User | null>(null);
@@ -1261,6 +1265,10 @@ export default function App() {
             handleStartPickNew();
           }}
           onOpenAdminLogin={() => openLoginPrompt(null, null)}
+          onOpenManual={(autoDownload) => {
+            setManualAutoDownload(Boolean(autoDownload));
+            setManualOpen(true);
+          }}
         />
       ) : (
           <div className="min-h-dvh flex flex-col bg-[#F0F5FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-x-hidden">
@@ -1330,6 +1338,19 @@ export default function App() {
                 onChangeTheme={setTheme}
                 compactOnMobile
               />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setManualAutoDownload(false);
+                  setManualOpen(true);
+                }}
+                title="เปิดอ่าน / ดาวน์โหลดคู่มือการใช้งาน (PDF)"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white text-[11px] md:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">คู่มือ PDF</span>
+              </button>
 
               <button
                 type="button"
@@ -1782,6 +1803,16 @@ export default function App() {
           )}
         </main>
 
+        <footer className="py-2.5 sm:py-3 px-4 text-center border-t border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/60">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย
+            <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-700">
+              ·
+            </span>
+            <span className="block sm:inline">#นายสามารถ บุญกัน นายช่างโยธา 6</span>
+          </p>
+        </footer>
+
         {/* Create / Edit Leak Drawer */}
         <LeakDrawer
           isOpen={drawerOpen}
@@ -1873,6 +1904,17 @@ export default function App() {
         }}
         onLoginSuccess={(token, username) => {
           handleAdminLoginSuccess(token, username);
+        }}
+      />
+
+      {/* Illustrated PDF User Manual Modal available from LandingPage & Main Workspace */}
+      <UserManualModal
+        isOpen={manualOpen}
+        autoDownload={manualAutoDownload}
+        onAutoDownloadHandled={() => setManualAutoDownload(false)}
+        onClose={() => {
+          setManualOpen(false);
+          setManualAutoDownload(false);
         }}
       />
     </>
