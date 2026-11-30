@@ -3,6 +3,7 @@ import {Lock, ShieldCheck, User, X} from 'lucide-react';
 
 interface AdminLoginModalProps {
   isOpen: boolean;
+  reasonMessage?: string | null;
   onClose: () => void;
   onLoginSuccess: (token: string, username: string) => void;
 }
@@ -27,6 +28,7 @@ async function verifyLocalFallback(
 
 export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   isOpen,
+  reasonMessage,
   onClose,
   onLoginSuccess,
 }) => {
@@ -94,7 +96,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[1150] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="เข้าสู่ระบบผู้ดูแลระบบ (Admin)"
@@ -123,6 +125,12 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {reasonMessage && (
+            <div className="p-2.5 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800/60 text-xs font-medium text-sky-800 dark:text-sky-200">
+              {reasonMessage}
+            </div>
+          )}
+
           {error && (
             <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/60 text-xs text-red-700 dark:text-red-300">
               {error}

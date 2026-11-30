@@ -36,7 +36,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xs flex flex-col"
+      className="fixed inset-0 z-[1200] bg-slate-950/90 backdrop-blur-xs flex flex-col"
       role="dialog"
       aria-modal="true"
       aria-label="ดูภาพถ่ายหน้างานขนาดเต็ม"

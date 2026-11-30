@@ -19,12 +19,14 @@ import {
 interface DmaDonutChartProps {
   leaks: LeakPoint[];
   selectedDma: string;
+  selectedTechnician?: string;
   severityFilter: LeakSeverity | 'all';
   searchQuery?: string;
   isAdmin: boolean;
   onSelectDma: (dma: string) => void;
   onSelectSeverity: (severity: LeakSeverity | 'all') => void;
   onClearSearch?: () => void;
+  onClearTechnician?: () => void;
 }
 
 type ChartMode = 'dma' | 'severity';
@@ -127,12 +129,14 @@ function describeDonutArc(
 export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
   leaks,
   selectedDma,
+  selectedTechnician = 'all',
   severityFilter,
   searchQuery = '',
   isAdmin,
   onSelectDma,
   onSelectSeverity,
   onClearSearch,
+  onClearTechnician,
 }) => {
   const [mode, setMode] = useState<ChartMode>('dma');
 
@@ -294,11 +298,13 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
 
   const hasActiveFilter =
     selectedDma !== 'all' ||
+    selectedTechnician !== 'all' ||
     severityFilter !== 'all' ||
     searchQuery.trim().length > 0;
 
   const handleResetAllFilters = () => {
     onSelectDma('all');
+    onClearTechnician?.();
     onSelectSeverity('all');
     onClearSearch?.();
   };
@@ -577,6 +583,12 @@ export const DmaDonutChart: React.FC<DmaDonutChartProps> = ({
             <span className="text-slate-500 dark:text-slate-400">เขตพื้นที่:</span>
             <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
               {selectedDma === 'all' ? 'ทุก DMA (01-20)' : selectedDma}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-500 dark:text-slate-400">ทีมช่าง:</span>
+            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+              {selectedTechnician === 'all' ? 'ทุกทีมช่าง (A-Z)' : selectedTechnician}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">

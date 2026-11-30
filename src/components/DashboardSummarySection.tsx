@@ -13,8 +13,10 @@ import {DmaDonutChart} from './DmaDonutChart';
 interface DashboardSummarySectionProps {
   searchQuery: string;
   selectedDma: string;
+  selectedTechnician: string;
   severityFilter: LeakSeverity | 'all';
   allDmaOptions: string[];
+  allTechnicianOptions: string[];
   isAdmin: boolean;
   stats: {
     total: number;
@@ -26,19 +28,23 @@ interface DashboardSummarySectionProps {
   filteredLeaks: LeakPoint[];
   onSearchChange: (q: string) => void;
   onDmaChange: (dma: string) => void;
+  onTechnicianChange: (tech: string) => void;
   onSeverityChange: (severity: LeakSeverity | 'all') => void;
 }
 
 export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = ({
   searchQuery,
   selectedDma,
+  selectedTechnician,
   severityFilter,
   allDmaOptions,
+  allTechnicianOptions,
   isAdmin,
   stats,
   filteredLeaks,
   onSearchChange,
   onDmaChange,
+  onTechnicianChange,
   onSeverityChange,
 }) => {
   const filterButtons: Array<{key: LeakSeverity | 'all'; label: string}> = [
@@ -93,6 +99,20 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
               {allDmaOptions.map((d) => (
                 <option key={d} value={d}>
                   {d}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedTechnician}
+              onChange={(e) => onTechnicianChange(e.target.value)}
+              aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง"
+              className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600"
+            >
+              <option value="all">ทุกทีมช่าง (A-Z)</option>
+              {allTechnicianOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
                 </option>
               ))}
             </select>
@@ -313,12 +333,14 @@ export const DashboardSummarySection: React.FC<DashboardSummarySectionProps> = (
         <DmaDonutChart
           leaks={filteredLeaks}
           selectedDma={selectedDma}
+          selectedTechnician={selectedTechnician}
           severityFilter={severityFilter}
           searchQuery={searchQuery}
           isAdmin={isAdmin}
           onSelectDma={onDmaChange}
           onSelectSeverity={onSeverityChange}
           onClearSearch={() => onSearchChange('')}
+          onClearTechnician={() => onTechnicianChange('all')}
         />
       </div>
     </section>

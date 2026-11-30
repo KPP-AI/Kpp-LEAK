@@ -500,7 +500,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[1150] bg-slate-950/45 backdrop-blur-[1px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="เชื่อมต่อและซิงค์ข้อมูลกับ Google Drive และ Google Sheets"

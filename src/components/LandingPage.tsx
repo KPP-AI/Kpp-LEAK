@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Camera,
   Crosshair,
+  Lock,
   LogIn,
   MapPin,
   ShieldCheck,
@@ -187,7 +188,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={onEnterAndPin}
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold shadow-xs transition-all cursor-pointer"
               >
-                <Crosshair className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                {isAdmin ? (
+                  <Crosshair className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                ) : (
+                  <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                )}
                 <span>แจ้ง / ปักหมุดจุดรั่วทันที</span>
               </button>
             </div>

@@ -15,19 +15,25 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildYearMonthOptions,
   DMA_OPTIONS,
+  extractYearMonth,
   LeakPoint,
   LeakSeverity,
   parsePipeSpec,
   SEVERITY_COLORS,
   SEVERITY_LABELS,
   SEVERITY_ORDER,
+  TECHNICIAN_TEAM_OPTIONS,
 } from '../types/leak';
 
 interface ReportExportModalProps {
   isOpen: boolean;
   leaks: LeakPoint[];
   initialDma: string;
+  initialTechnician?: string;
+  initialMonthFrom?: string;
+  initialMonthTo?: string;
   initialSeverity: LeakSeverity | 'all';
   initialSearchQuery: string;
   onClose: () => void;
@@ -118,11 +124,19 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   isOpen,
   leaks,
   initialDma,
+  initialTechnician = 'all',
+  initialMonthFrom = '',
+  initialMonthTo = '',
   initialSeverity,
   initialSearchQuery,
   onClose,
 }) => {
   const [reportDma, setReportDma] = useState<string>(initialDma);
+  const [reportTechnician, setReportTechnician] =
+    useState<string>(initialTechnician);
+  const [reportMonthFrom, setReportMonthFrom] =
+    useState<string>(initialMonthFrom);
+  const [reportMonthTo, setReportMonthTo] = useState<string>(initialMonthTo);
   const [reportSeverity, setReportSeverity] = useState<LeakSeverity | 'all'>(
     initialSeverity
   );
@@ -141,11 +155,22 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setReportDma(initialDma);
+      setReportTechnician(initialTechnician);
+      setReportMonthFrom(initialMonthFrom);
+      setReportMonthTo(initialMonthTo);
       setReportSeverity(initialSeverity);
       setReportSearch(initialSearchQuery);
       setExportMessage(null);
     }
-  }, [isOpen, initialDma, initialSeverity, initialSearchQuery]);
+  }, [
+    isOpen,
+    initialDma,
+    initialTechnician,
+    initialMonthFrom,
+    initialMonthTo,
+    initialSeverity,
+    initialSearchQuery,
+  ]);
 
   const availableDmas = useMemo(() => {
     const set = new Set<string>(DMA_OPTIONS);
@@ -154,6 +179,17 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
     }
     return Array.from(set).sort();
   }, [leaks]);
+
+  const availableTechnicians = useMemo(() => {
+    const set = new Set<string>(TECHNICIAN_TEAM_OPTIONS);
+    for (const item of leaks) {
+      const t = (item.technician || '').trim();
+      if (t && t !== 'ยังไม่ได้มอบหมาย') set.add(t);
+    }
+    return Array.from(set);
+  }, [leaks]);
+
+  const monthOptions = useMemo(() => buildYearMonthOptions(leaks), [leaks]);
 
   const scopedLeaks = useMemo(() => {
     const normDma = reportDma.trim().toUpperCase();
@@ -165,6 +201,21 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
           (item.dma || '').trim().toUpperCase() !== normDma
         ) {
           return false;
+        }
+        if (
+          reportTechnician !== 'all' &&
+          (item.technician || '').trim() !== reportTechnician
+        ) {
+          return false;
+        }
+        if (reportMonthFrom || reportMonthTo) {
+          const ym = extractYearMonth(
+            item.reportDate,
+            item.reportedAt || item.updatedAt
+          );
+          if (!ym) return false;
+          if (reportMonthFrom && ym < reportMonthFrom) return false;
+          if (reportMonthTo && ym > reportMonthTo) return false;
         }
         if (reportSeverity !== 'all' && item.severity !== reportSeverity) {
           return false;
@@ -196,7 +247,15 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
           numeric: true,
         });
       });
-  }, [leaks, reportDma, reportSeverity, reportSearch]);
+  }, [
+    leaks,
+    reportDma,
+    reportTechnician,
+    reportMonthFrom,
+    reportMonthTo,
+    reportSeverity,
+    reportSearch,
+  ]);
 
   const analytics = useMemo(() => {
     const severityCounts: Record<LeakSeverity, number> = {
@@ -563,7 +622,7 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[1150] flex items-center justify-center p-3 sm:p-5 bg-slate-950/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="รายงานสรุปและส่งออก Excel / PDF"
@@ -624,6 +683,20 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
             </select>
 
             <select
+              value={reportTechnician}
+              onChange={(e) => setReportTechnician(e.target.value)}
+              aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง สำหรับรายงาน"
+              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-sky-600"
+            >
+              <option value="all">ทุกทีมช่าง (A-Z)</option>
+              {availableTechnicians.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={reportSeverity}
               onChange={(e) =>
                 setReportSeverity(e.target.value as LeakSeverity | 'all')
@@ -638,6 +711,37 @@ export const ReportExportModal: React.FC<ReportExportModalProps> = ({
                 </option>
               ))}
             </select>
+
+            <div className="inline-flex items-center gap-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-700">
+              <span className="text-[11px] text-slate-500">เดือน-ปี:</span>
+              <select
+                value={reportMonthFrom}
+                onChange={(e) => setReportMonthFrom(e.target.value)}
+                aria-label="รายงานตั้งแต่เดือน-ปี"
+                className="bg-transparent focus:outline-none"
+              >
+                <option value="">ตั้งแต่</option>
+                {monthOptions.map((m) => (
+                  <option key={`rf-${m.value}`} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <span className="text-slate-400">–</span>
+              <select
+                value={reportMonthTo}
+                onChange={(e) => setReportMonthTo(e.target.value)}
+                aria-label="รายงานถึงเดือน-ปี"
+                className="bg-transparent focus:outline-none"
+              >
+                <option value="">ถึง</option>
+                {monthOptions.map((m) => (
+                  <option key={`rt-${m.value}`} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none pl-1">
               <input

@@ -6,6 +6,7 @@ import {
   Crosshair,
   ExternalLink,
   HardDrive,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
@@ -15,11 +16,15 @@ import {
   Table2,
 } from 'lucide-react';
 import {
+  buildYearMonthOptions,
   DMA_OPTIONS,
+  extractYearMonth,
+  formatPipeSpec,
   LeakPhoto,
   LeakPoint,
   LeakSeverity,
   parsePipeSpec,
+  TECHNICIAN_TEAM_OPTIONS,
 } from './types/leak';
 import {
   deleteLeakById,
@@ -96,6 +101,8 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUsername, setAdminUsername] = useState<string | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginReason, setLoginReason] = useState<string | null>(null);
+  const pendingAuthActionRef = useRef<'pin_new' | 'open_new' | null>(null);
   const isAdmin = Boolean(adminToken);
 
   const [activeView, setActiveView] = useState<ActiveView>('map');
@@ -103,6 +110,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDma, setSelectedDma] = useState<string>('all');
+  const [selectedTechnician, setSelectedTechnician] = useState<string>('all');
+  const [tableMonthFrom, setTableMonthFrom] = useState<string>('');
+  const [tableMonthTo, setTableMonthTo] = useState<string>('');
   const [severityFilter, setSeverityFilter] = useState<LeakSeverity | 'all'>(
     'all'
   );
@@ -359,11 +369,46 @@ export default function App() {
     };
   }, []);
 
+  const openLoginPrompt = useCallback(
+    (reason: string | null, nextAction: 'pin_new' | 'open_new' | null = null) => {
+      pendingAuthActionRef.current = nextAction;
+      setLoginReason(reason);
+      setLoginModalOpen(true);
+    },
+    []
+  );
+
   const handleAdminLoginSuccess = useCallback(
     (token: string, username: string) => {
       setAdminToken(token);
       setAdminUsername(username);
       setLoginModalOpen(false);
+      setLoginReason(null);
+      setShowLanding(false);
+
+      const pendingAction = pendingAuthActionRef.current;
+      pendingAuthActionRef.current = null;
+      if (pendingAction === 'pin_new') {
+        setActiveView('map');
+        setDrawerOpen(false);
+        setPendingDraft(null);
+        setEditingLeak(null);
+        setPickingReason('new');
+        setIsPickingLocation(true);
+        setTimeout(() => {
+          mapSectionRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+        }, 120);
+      } else if (pendingAction === 'open_new') {
+        setEditingLeak(null);
+        setPendingDraft(null);
+        setPickedCoords(null);
+        setIsPickingLocation(false);
+        setDrawerOpen(true);
+      }
+
       setSheetToast({
         type: 'success',
         text: `เข้าสู่ระบบ Admin (${username}) เรียบร้อยแล้ว`,
@@ -637,6 +682,20 @@ export default function App() {
     [dmas]
   );
 
+  const allTechnicianOptions = useMemo(() => {
+    const set = new Set<string>(TECHNICIAN_TEAM_OPTIONS);
+    for (const item of roleScopedLeaks) {
+      const t = (item.technician || '').trim();
+      if (t && t !== 'ยังไม่ได้มอบหมาย') set.add(t);
+    }
+    return Array.from(set);
+  }, [roleScopedLeaks]);
+
+  const monthOptions = useMemo(
+    () => buildYearMonthOptions(roleScopedLeaks),
+    [roleScopedLeaks]
+  );
+
   const dmaScopedLeaks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const normSelectedDma = selectedDma.trim().toUpperCase();
@@ -644,6 +703,12 @@ export default function App() {
       if (
         selectedDma !== 'all' &&
         (item.dma || '').trim().toUpperCase() !== normSelectedDma
+      ) {
+        return false;
+      }
+      if (
+        selectedTechnician !== 'all' &&
+        (item.technician || '').trim() !== selectedTechnician
       ) {
         return false;
       }
@@ -665,12 +730,34 @@ export default function App() {
         (item.reportDate || '').toLowerCase().includes(q)
       );
     });
-  }, [roleScopedLeaks, searchQuery, selectedDma]);
+  }, [roleScopedLeaks, searchQuery, selectedDma, selectedTechnician]);
 
   const filteredLeaks = useMemo(() => {
     if (severityFilter === 'all') return dmaScopedLeaks;
     return dmaScopedLeaks.filter((item) => item.severity === severityFilter);
   }, [dmaScopedLeaks, severityFilter]);
+
+  const tableFilteredLeaks = useMemo(() => {
+    if (!tableMonthFrom && !tableMonthTo) return filteredLeaks;
+    const minYm =
+      tableMonthFrom && tableMonthTo && tableMonthFrom > tableMonthTo
+        ? tableMonthTo
+        : tableMonthFrom;
+    const maxYm =
+      tableMonthFrom && tableMonthTo && tableMonthFrom > tableMonthTo
+        ? tableMonthFrom
+        : tableMonthTo;
+    return filteredLeaks.filter((item) => {
+      const ym = extractYearMonth(
+        item.reportDate,
+        item.reportedAt || item.updatedAt
+      );
+      if (!ym) return false;
+      if (minYm && ym < minYm) return false;
+      if (maxYm && ym > maxYm) return false;
+      return true;
+    });
+  }, [filteredLeaks, tableMonthFrom, tableMonthTo]);
 
   // Stats computed from filteredLeaks so selecting a severity displays only that severity
   const stats = useMemo(() => {
@@ -692,6 +779,26 @@ export default function App() {
       resolved,
     };
   }, [filteredLeaks]);
+
+  const tableStats = useMemo(() => {
+    let low = 0;
+    let moderate = 0;
+    let critical = 0;
+    let resolved = 0;
+    for (const item of tableFilteredLeaks) {
+      if (item.severity === 'low') low++;
+      else if (item.severity === 'moderate') moderate++;
+      else if (item.severity === 'critical') critical++;
+      else resolved++;
+    }
+    return {
+      total: tableFilteredLeaks.length,
+      low,
+      moderate,
+      critical,
+      resolved,
+    };
+  }, [tableFilteredLeaks]);
 
   const refreshSheetSilently = useCallback(async () => {
     try {
@@ -767,6 +874,21 @@ export default function App() {
     [roleScopedLeaks]
   );
 
+  const handleTechnicianChange = useCallback((nextTech: string) => {
+    setSelectedTechnician(nextTech);
+    setFitBoundsSeq((s) => s + 1);
+  }, []);
+
+  const handleResetAllFilters = useCallback(() => {
+    setSearchQuery('');
+    setSelectedDma('all');
+    setSelectedTechnician('all');
+    setTableMonthFrom('');
+    setTableMonthTo('');
+    setSeverityFilter('all');
+    setFitBoundsSeq((s) => s + 1);
+  }, []);
+
   const handleSeverityChange = useCallback((nextSeverity: LeakSeverity | 'all') => {
     setSeverityFilter(nextSeverity);
     setFitBoundsSeq((s) => s + 1);
@@ -778,12 +900,33 @@ export default function App() {
 
   const handleSaveLeak = useCallback(
     async (saved: LeakPoint) => {
-      await upsertLeak(saved);
       const base = leaksRef.current;
-      const exists = base.some((x) => x.id === saved.id);
+      const existing = base.find((x) => x.id === saved.id);
+
+      // Unauthenticated users may ONLY update pipeType, pipeSize, repairMethod and photos on existing leaks
+      if (!isAdmin && !existing) {
+        openLoginPrompt('กรุณาเข้าสู่ระบบ Admin ก่อนลงจุดรั่วท่อประปาใหม่', 'open_new');
+        return;
+      }
+
+      const finalLeak: LeakPoint =
+        !isAdmin && existing
+          ? {
+              ...existing,
+              pipeType: saved.pipeType,
+              pipeSize: saved.pipeSize,
+              pipeSpec: formatPipeSpec(saved.pipeType, saved.pipeSize),
+              repairMethod: saved.repairMethod,
+              photos: saved.photos,
+              updatedAt: saved.updatedAt || new Date().toISOString(),
+            }
+          : saved;
+
+      await upsertLeak(finalLeak);
+      const exists = Boolean(existing);
       const nextLeaks = exists
-        ? base.map((x) => (x.id === saved.id ? saved : x))
-        : [saved, ...base];
+        ? base.map((x) => (x.id === finalLeak.id ? finalLeak : x))
+        : [finalLeak, ...base];
       leaksRef.current = nextLeaks;
       setLeaks(nextLeaks);
       setDrawerOpen(false);
@@ -792,28 +935,30 @@ export default function App() {
       setPickedCoords(null);
       setIsPickingLocation(false);
 
-      if (!isAdmin && saved.severity === 'resolved') {
+      if (!isAdmin && finalLeak.severity === 'resolved') {
         setSelectedId(null);
         setSheetToast({
           type: 'success',
-          text: `บันทึก ${saved.dma} · NO.${saved.no} เป็น "ซ่อมแล้วเสร็จ" เรียบร้อยแล้ว (รายการถูกซ่อนจากหน้าผู้ใช้งาน)`,
+          text: `บันทึก ${finalLeak.dma} · NO.${finalLeak.no} เรียบร้อยแล้ว`,
         });
         setTimeout(() => setSheetToast(null), 4500);
       } else {
-        setSelectedId(saved.id);
-        if (saved.lat !== null && saved.lng !== null) {
+        setSelectedId(finalLeak.id);
+        if (finalLeak.lat !== null && finalLeak.lng !== null) {
           setActiveView('map');
-          panToLocation(saved.lat, saved.lng, 16);
+          panToLocation(finalLeak.lat, finalLeak.lng, 16);
         }
       }
 
       const reason = exists
-        ? `แก้ไขรายการ ${saved.dma} · NO.${saved.no}`
-        : `เพิ่มรายการใหม่ ${saved.dma} · NO.${saved.no}`;
+        ? isAdmin
+          ? `แก้ไขรายการ ${finalLeak.dma} · NO.${finalLeak.no}`
+          : `บันทึกผลซ่อม/ภาพถ่าย ${finalLeak.dma} · NO.${finalLeak.no}`
+        : `เพิ่มรายการใหม่ ${finalLeak.dma} · NO.${finalLeak.no}`;
 
       void publishRealtimeMutation({
         action: 'upsert',
-        leak: saved,
+        leak: finalLeak,
         reason,
       }).then((ver) => {
         if (ver) syncVersionRef.current = Math.max(syncVersionRef.current, ver);
@@ -824,7 +969,7 @@ export default function App() {
         return;
       }
 
-      const hasPendingPhotos = saved.photos.some(
+      const hasPendingPhotos = finalLeak.photos.some(
         (p) => !p.driveFileId || !p.driveUrl
       );
 
@@ -836,13 +981,14 @@ export default function App() {
       } else if (isAdmin && accessToken && hasPendingPhotos) {
         setPendingSheetSync({
           leaksSnapshot: nextLeaks,
-          reason: `อัปโหลดภาพถ่าย ${saved.dma} · NO.${saved.no} ขึ้น Google Drive`,
+          reason: `อัปโหลดภาพถ่าย ${finalLeak.dma} · NO.${finalLeak.no} ขึ้น Google Drive`,
           driveOnly: true,
         });
       }
     },
     [
       isAdmin,
+      openLoginPrompt,
       panToLocation,
       appsScriptUrl,
       runAppsScriptSync,
@@ -900,6 +1046,7 @@ export default function App() {
 
   const handleUpdatePosition = useCallback(
     async (id: string, lat: number, lng: number) => {
+      if (!isAdmin) return;
       const target = leaksRef.current.find((x) => x.id === id);
       if (!target) return;
       const updated: LeakPoint = {
@@ -946,13 +1093,20 @@ export default function App() {
   );
 
   const handleOpenNew = useCallback(() => {
+    if (!isAdmin) {
+      openLoginPrompt(
+        'กรุณาเข้าสู่ระบบ Admin ก่อนลงจุดรั่วท่อประปาใหม่',
+        'open_new'
+      );
+      return;
+    }
     setEditingLeak(null);
     setPendingDraft(null);
     setPickedCoords(null);
     setIsPickingLocation(false);
     setDrawerOpen(true);
     void refreshSheetSilently();
-  }, [refreshSheetSilently]);
+  }, [isAdmin, openLoginPrompt, refreshSheetSilently]);
 
   const handleOpenEdit = useCallback((leak: LeakPoint) => {
     setEditingLeak(leak);
@@ -967,6 +1121,13 @@ export default function App() {
   }, []);
 
   const handleStartPickNew = useCallback(() => {
+    if (!isAdmin) {
+      openLoginPrompt(
+        'กรุณาเข้าสู่ระบบ Admin ก่อนปักหมุดแจ้งจุดรั่ว',
+        'pin_new'
+      );
+      return;
+    }
     setActiveView('map');
     setDrawerOpen(false);
     setPendingDraft(null);
@@ -975,10 +1136,14 @@ export default function App() {
     setIsPickingLocation(true);
     void refreshSheetSilently();
     setTimeout(() => scrollToMap(), 60);
-  }, [scrollToMap, refreshSheetSilently]);
+  }, [isAdmin, openLoginPrompt, scrollToMap, refreshSheetSilently]);
 
   const handleRequestMapPickFromDrawer = useCallback(
     (draft: LeakPoint) => {
+      if (!isAdmin) {
+        openLoginPrompt('กรุณาเข้าสู่ระบบ Admin ก่อนแก้ไขพิกัดบนแผนที่');
+        return;
+      }
       setPendingDraft(draft);
       setEditingLeak(draft);
       setDrawerOpen(false);
@@ -987,11 +1152,15 @@ export default function App() {
       setIsPickingLocation(true);
       setTimeout(() => scrollToMap(), 60);
     },
-    [scrollToMap]
+    [isAdmin, openLoginPrompt, scrollToMap]
   );
 
   const handlePinFromList = useCallback(
     (leak: LeakPoint) => {
+      if (!isAdmin) {
+        openLoginPrompt('กรุณาเข้าสู่ระบบ Admin ก่อนกำหนดพิกัดบนแผนที่');
+        return;
+      }
       setPendingDraft(leak);
       setEditingLeak(leak);
       setActiveView('map');
@@ -999,7 +1168,7 @@ export default function App() {
       setIsPickingLocation(true);
       setTimeout(() => scrollToMap(), 60);
     },
-    [scrollToMap]
+    [isAdmin, openLoginPrompt, scrollToMap]
   );
 
   const handlePickMapLocation = useCallback(
@@ -1081,10 +1250,17 @@ export default function App() {
           adminUsername={adminUsername}
           onEnterMain={() => setShowLanding(false)}
           onEnterAndPin={() => {
+            if (!isAdmin) {
+              openLoginPrompt(
+                'กรุณาเข้าสู่ระบบ Admin ก่อนปักหมุดแจ้งจุดรั่ว',
+                'pin_new'
+              );
+              return;
+            }
             setShowLanding(false);
             handleStartPickNew();
           }}
-          onOpenAdminLogin={() => setLoginModalOpen(true)}
+          onOpenAdminLogin={() => openLoginPrompt(null, null)}
         />
       ) : (
           <div className="min-h-dvh flex flex-col bg-[#F0F5FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-x-hidden">
@@ -1158,9 +1334,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleOpenNew}
+                title={
+                  isAdmin
+                    ? 'ลงจุดรั่วท่อประปาใหม่'
+                    : 'กรุณาเข้าสู่ระบบ Admin ก่อนแจ้งจุดรั่ว'
+                }
                 className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 md:px-4 md:py-2 rounded-full bg-white text-[#0A4DA2] text-[11px] md:text-xs font-semibold hover:bg-sky-50 shadow-xs transition-colors whitespace-nowrap shrink-0"
               >
-                <Plus className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" />
+                {isAdmin ? (
+                  <Plus className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0 text-amber-600" />
+                )}
                 <span className="md:hidden">แจ้งจุดรั่ว</span>
                 <span className="hidden md:inline">ลงจุดรั่วท่อประปาใหม่</span>
               </button>
@@ -1184,7 +1369,7 @@ export default function App() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => setLoginModalOpen(true)}
+                  onClick={() => openLoginPrompt(null, null)}
                   className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" />
@@ -1431,7 +1616,11 @@ export default function App() {
                     onClick={handleStartPickNew}
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#0D6EFD] text-white text-xs font-semibold hover:bg-[#0B5ED7] shadow-xs transition-colors whitespace-nowrap"
                   >
-                    <Crosshair className="w-3.5 h-3.5" />
+                    {isAdmin ? (
+                      <Crosshair className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
                     <span>ปักหมุดแจ้งจุดรั่ว</span>
                   </button>
                   {isAdmin && (
@@ -1452,13 +1641,16 @@ export default function App() {
                 <DashboardSummarySection
                   searchQuery={searchQuery}
                   selectedDma={selectedDma}
+                  selectedTechnician={selectedTechnician}
                   severityFilter={severityFilter}
                   allDmaOptions={allDmaOptions}
+                  allTechnicianOptions={allTechnicianOptions}
                   isAdmin={isAdmin}
                   stats={stats}
                   filteredLeaks={filteredLeaks}
                   onSearchChange={setSearchQuery}
                   onDmaChange={handleDmaChange}
+                  onTechnicianChange={handleTechnicianChange}
                   onSeverityChange={handleSeverityChange}
                 />
               </div>
@@ -1479,7 +1671,7 @@ export default function App() {
                         แผนที่จุดแตกรั่วท่อประปา
                       </h2>
                       <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-                        แสดงพิกัดจุดแตกรั่วตามสีระดับความเร่งด่วน และคลิกปักหมุดบนแผนที่
+                        แสดงพิกัดจุดแตกรั่วตามสีระดับความเร่งด่วน และกรองตามเขต DMA / ทีมช่าง
                       </p>
                     </div>
                   </div>
@@ -1489,7 +1681,11 @@ export default function App() {
                     onClick={handleStartPickNew}
                     className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors"
                   >
-                    <Crosshair className="w-3.5 h-3.5" />
+                    {isAdmin ? (
+                      <Crosshair className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
                     <span>ปักหมุดจุดรั่วบนแผนที่</span>
                   </button>
                 </div>
@@ -1498,6 +1694,7 @@ export default function App() {
                   <LeakMapWorkspace
                     leaks={filteredLeaks}
                     selectedId={selectedId}
+                    isAdmin={isAdmin}
                     isPickingLocation={isPickingLocation}
                     pickingReason={pickingReason}
                     focusTarget={focusTarget}
@@ -1505,7 +1702,14 @@ export default function App() {
                     draftPin={
                       drawerOpen && pickedCoords ? pickedCoords : null
                     }
+                    hideSelectedCard={drawerOpen}
                     theme={theme}
+                    selectedDma={selectedDma}
+                    dmaOptions={allDmaOptions}
+                    selectedTechnician={selectedTechnician}
+                    technicianOptions={allTechnicianOptions}
+                    onDmaChange={handleDmaChange}
+                    onTechnicianChange={handleTechnicianChange}
                     onSelectLeak={setSelectedId}
                     onPickMapLocation={handlePickMapLocation}
                     onStartPickNew={handleStartPickNew}
@@ -1532,26 +1736,38 @@ export default function App() {
                 <DashboardSummarySection
                   searchQuery={searchQuery}
                   selectedDma={selectedDma}
+                  selectedTechnician={selectedTechnician}
                   severityFilter={severityFilter}
                   allDmaOptions={allDmaOptions}
+                  allTechnicianOptions={allTechnicianOptions}
                   isAdmin={isAdmin}
-                  stats={stats}
-                  filteredLeaks={filteredLeaks}
+                  stats={tableStats}
+                  filteredLeaks={tableFilteredLeaks}
                   onSearchChange={setSearchQuery}
                   onDmaChange={handleDmaChange}
-                  onSeverityChange={setSeverityFilter}
+                  onTechnicianChange={handleTechnicianChange}
+                  onSeverityChange={handleSeverityChange}
                 />
               </div>
               <LeakTableView
-                leaks={filteredLeaks}
+                leaks={tableFilteredLeaks}
                 dmas={dmas}
+                technicianOptions={allTechnicianOptions}
+                monthOptions={monthOptions}
                 searchQuery={searchQuery}
                 selectedDma={selectedDma}
+                selectedTechnician={selectedTechnician}
+                monthFrom={tableMonthFrom}
+                monthTo={tableMonthTo}
                 severityFilter={severityFilter}
                 hideToolbar
                 onSearchChange={setSearchQuery}
                 onDmaChange={handleDmaChange}
-                onSeverityChange={setSeverityFilter}
+                onTechnicianChange={handleTechnicianChange}
+                onMonthFromChange={setTableMonthFrom}
+                onMonthToChange={setTableMonthTo}
+                onSeverityChange={handleSeverityChange}
+                onResetFilters={handleResetAllFilters}
                 onFocusOnMap={handleFocusLeak}
                 onPinOnMap={handlePinFromList}
                 onEdit={handleOpenEdit}
@@ -1622,6 +1838,9 @@ export default function App() {
             isOpen={reportOpen}
             leaks={leaks}
             initialDma={selectedDma}
+            initialTechnician={selectedTechnician}
+            initialMonthFrom={tableMonthFrom}
+            initialMonthTo={tableMonthTo}
             initialSeverity={severityFilter}
             initialSearchQuery={searchQuery}
             onClose={() => setReportOpen(false)}
@@ -1646,10 +1865,14 @@ export default function App() {
       {/* Admin Login Modal available from both LandingPage and Main Workspace */}
       <AdminLoginModal
         isOpen={loginModalOpen}
-        onClose={() => setLoginModalOpen(false)}
+        reasonMessage={loginReason}
+        onClose={() => {
+          pendingAuthActionRef.current = null;
+          setLoginReason(null);
+          setLoginModalOpen(false);
+        }}
         onLoginSuccess={(token, username) => {
           handleAdminLoginSuccess(token, username);
-          setShowLanding(false);
         }}
       />
     </>

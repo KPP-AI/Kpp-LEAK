@@ -7,6 +7,7 @@ import {
   Edit3,
   Layers,
   LocateFixed,
+  Lock,
   Maximize2,
   Minimize2,
   Scan,
@@ -192,12 +193,20 @@ function buildEsriLayers(
 interface LeakMapWorkspaceProps {
   leaks: LeakPoint[];
   selectedId: string | null;
+  isAdmin?: boolean;
+  hideSelectedCard?: boolean;
   isPickingLocation: boolean;
   pickingReason: 'new' | 'edit';
   focusTarget: {lat: number; lng: number; zoom?: number; seq: number} | null;
   fitBoundsSeq?: number;
   draftPin: {lat: number; lng: number} | null;
   theme?: 'day' | 'night';
+  selectedDma?: string;
+  dmaOptions?: string[];
+  selectedTechnician?: string;
+  technicianOptions?: string[];
+  onDmaChange?: (dma: string) => void;
+  onTechnicianChange?: (tech: string) => void;
   onSelectLeak: (id: string | null) => void;
   onPickMapLocation: (lat: number, lng: number) => void;
   onStartPickNew: () => void;
@@ -211,12 +220,20 @@ interface LeakMapWorkspaceProps {
 export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
   leaks,
   selectedId,
+  isAdmin = false,
+  hideSelectedCard = false,
   isPickingLocation,
   pickingReason,
   focusTarget,
   fitBoundsSeq = 0,
   draftPin,
   theme = 'day',
+  selectedDma = 'all',
+  dmaOptions = [],
+  selectedTechnician = 'all',
+  technicianOptions = [],
+  onDmaChange,
+  onTechnicianChange,
   onSelectLeak,
   onPickMapLocation,
   onStartPickNew,
@@ -373,7 +390,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
           isSelected
         ),
         title: `${leak.dma} · NO.${leak.no} (${SEVERITY_LABELS[leak.severity]})`,
-        draggable: isSelected,
+        draggable: Boolean(isAdmin && isSelected),
         zIndexOffset: isSelected
           ? 600
           : leak.severity === 'critical'
@@ -390,7 +407,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
         }
       });
 
-      if (isSelected) {
+      if (isAdmin && isSelected) {
         marker.on('dragend', () => {
           const pos = marker.getLatLng();
           onUpdatePosRef.current(leak.id, pos.lat, pos.lng);
@@ -399,7 +416,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
 
       marker.addTo(markersGroup);
     }
-  }, [pinnedLeaks, selectedId]);
+  }, [pinnedLeaks, selectedId, isAdmin]);
 
   // Render draft & search/GPS auxiliary markers
   useEffect(() => {
@@ -556,15 +573,49 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
     >
       {/* Clean Top Map Controls Bar */}
       <div className="bg-slate-50/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-2.5 py-2 sm:px-3.5 sm:py-2.5 space-y-2 shrink-0 z-20">
-        {/* Row 1: Search & Pin Pick CTA */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 sm:max-w-xs">
-            <PlaceSearchBox
-              onSelectLocation={(loc) => {
-                setSearchPin(loc);
-                onPanToLocation(loc.lat, loc.lng, 17);
-              }}
-            />
+        {/* Row 1: Search, DMA + Technician Filters & Pin Pick CTA */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
+            <div className="min-w-[170px] flex-1 sm:flex-none sm:w-64">
+              <PlaceSearchBox
+                onSelectLocation={(loc) => {
+                  setSearchPin(loc);
+                  onPanToLocation(loc.lat, loc.lng, 17);
+                }}
+              />
+            </div>
+
+            {onDmaChange && (
+              <select
+                value={selectedDma}
+                onChange={(e) => onDmaChange(e.target.value)}
+                aria-label="เลือกเขต DMA บนแผนที่"
+                className="px-2.5 py-1.5 sm:py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600 shadow-xs"
+              >
+                <option value="all">ทุก DMA</option>
+                {dmaOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {onTechnicianChange && (
+              <select
+                value={selectedTechnician}
+                onChange={(e) => onTechnicianChange(e.target.value)}
+                aria-label="เลือกผู้รับผิดชอบ / ทีมช่าง บนแผนที่"
+                className="px-2.5 py-1.5 sm:py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600 shadow-xs max-w-[165px]"
+              >
+                <option value="all">ทุกทีมช่าง (A-Z)</option>
+                {technicianOptions.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -572,9 +623,18 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onStartPickNew}
+                title={
+                  isAdmin
+                    ? 'คลิกเพื่อปักหมุดแจ้งจุดรั่วใหม่'
+                    : 'กรุณาเข้าสู่ระบบ Admin ก่อนปักหมุดแจ้งจุดรั่ว'
+                }
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors whitespace-nowrap"
               >
-                <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                {isAdmin ? (
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                )}
                 <span>ปักหมุดจุดรั่ว</span>
               </button>
             ) : (
@@ -664,7 +724,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
       </div>
 
       {/* Leaflet Map Canvas */}
-      <div className="relative flex-1 min-h-[300px] sm:min-h-[340px] w-full bg-slate-100 dark:bg-slate-950">
+      <div className="relative flex-1 min-h-[300px] sm:min-h-[340px] w-full bg-slate-100 dark:bg-slate-950 isolate">
         <div ref={mapContainerRef} className="absolute inset-0 z-0" />
 
         {/* Pin-Pick Mode Banner */}
@@ -694,7 +754,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
         )}
 
         {/* Selected Pin Detail Card (Clean Desktop Floating Card & Mobile Bottom Sheet) */}
-        {selectedLeak && selectedColors && !isPickingLocation && (
+        {selectedLeak && selectedColors && !isPickingLocation && !hideSelectedCard && (
           <div className="absolute bottom-2 left-2 right-2 sm:bottom-auto sm:left-auto sm:top-3 sm:right-3 sm:w-[300px] z-[500] max-h-[calc(100%-16px)] overflow-y-auto bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl p-3">
             {/* Header Row */}
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
@@ -811,7 +871,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-sky-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-sky-500 transition-colors cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                แก้ไข / เพิ่มภาพ
+                {isAdmin ? 'แก้ไข / เพิ่มภาพ' : 'แก้ไขผลซ่อม / เพิ่มภาพ'}
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
+  CalendarRange,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   FileSpreadsheet,
   MapPin,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   X,
@@ -22,6 +24,7 @@ import {
   SEVERITY_COLORS,
   SEVERITY_LABELS,
   SEVERITY_ORDER,
+  TECHNICIAN_TEAM_OPTIONS,
 } from '../types/leak';
 
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50] as const;
@@ -29,13 +32,22 @@ const PAGE_SIZE_OPTIONS = [5, 10, 25, 50] as const;
 interface LeakTableViewProps {
   leaks: LeakPoint[];
   dmas: string[];
+  technicianOptions?: string[];
+  monthOptions?: Array<{value: string; label: string}>;
   searchQuery: string;
   selectedDma: string;
+  selectedTechnician?: string;
+  monthFrom?: string;
+  monthTo?: string;
   severityFilter: LeakSeverity | 'all';
   hideToolbar?: boolean;
   onSearchChange: (q: string) => void;
   onDmaChange: (dma: string) => void;
+  onTechnicianChange?: (tech: string) => void;
+  onMonthFromChange?: (ym: string) => void;
+  onMonthToChange?: (ym: string) => void;
   onSeverityChange: (severity: LeakSeverity | 'all') => void;
+  onResetFilters?: () => void;
   onFocusOnMap: (leak: LeakPoint) => void;
   onPinOnMap: (leak: LeakPoint) => void;
   onEdit: (leak: LeakPoint) => void;
@@ -48,13 +60,22 @@ interface LeakTableViewProps {
 export const LeakTableView: React.FC<LeakTableViewProps> = ({
   leaks,
   dmas,
+  technicianOptions = TECHNICIAN_TEAM_OPTIONS,
+  monthOptions = [],
   searchQuery,
   selectedDma,
+  selectedTechnician = 'all',
+  monthFrom = '',
+  monthTo = '',
   severityFilter,
   hideToolbar = false,
   onSearchChange,
   onDmaChange,
+  onTechnicianChange,
+  onMonthFromChange,
+  onMonthToChange,
   onSeverityChange,
+  onResetFilters,
   onFocusOnMap,
   onPinOnMap,
   onEdit,
@@ -70,7 +91,15 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedDma, severityFilter, pageSize]);
+  }, [
+    searchQuery,
+    selectedDma,
+    selectedTechnician,
+    monthFrom,
+    monthTo,
+    severityFilter,
+    pageSize,
+  ]);
 
   useEffect(() => {
     if (currentPage > totalPages) {
@@ -90,6 +119,14 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
     () => Array.from(new Set([...DMA_OPTIONS, ...dmas])).sort(),
     [dmas]
   );
+
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    selectedDma !== 'all' ||
+    selectedTechnician !== 'all' ||
+    Boolean(monthFrom) ||
+    Boolean(monthTo) ||
+    severityFilter !== 'all';
 
   return (
     <div
@@ -132,44 +169,130 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
           </div>
 
           {/* Integrated Search, Filter & Rows-per-Page Toolbar */}
-          <div className="px-5 py-3 bg-slate-50/75 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-              <div className="relative flex-1 min-w-[210px] max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder="ค้นหา DMA, NO, ตำแหน่ง, ชนิดท่อ, ช่าง..."
-                  aria-label="ค้นหารายการในตาราง"
-                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-600"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => onSearchChange('')}
-                    aria-label="ล้างคำค้นหา"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+          <div className="px-5 py-3 bg-slate-50/75 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                    placeholder="ค้นหา DMA, NO, ตำแหน่ง, ชนิดท่อ, ช่าง..."
+                    aria-label="ค้นหารายการในตาราง"
+                    className="w-full pl-8 pr-7 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-600"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => onSearchChange('')}
+                      aria-label="ล้างคำค้นหา"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={selectedDma}
+                  onChange={(e) => onDmaChange(e.target.value)}
+                  aria-label="กรองตามเขต DMA"
+                  className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600 font-mono"
+                >
+                  <option value="all">ทุกเขต DMA</option>
+                  {dmaOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+
+                {onTechnicianChange && (
+                  <select
+                    value={selectedTechnician}
+                    onChange={(e) => onTechnicianChange(e.target.value)}
+                    aria-label="กรองตามผู้รับผิดชอบ / ทีมช่าง"
+                    className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600"
                   >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                    <option value="all">ทุกทีมช่าง (A-Z)</option>
+                    {technicianOptions.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {onMonthFromChange && onMonthToChange && (
+                  <div className="inline-flex flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1">
+                    <CalendarRange className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      เดือน-ปี ตั้งแต่
+                    </span>
+                    <select
+                      value={monthFrom}
+                      onChange={(e) => onMonthFromChange(e.target.value)}
+                      aria-label="ช่วงเวลา เดือน-ปี เริ่มต้น"
+                      className="text-xs font-medium bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer rounded"
+                    >
+                      <option value="" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">ทั้งหมด</option>
+                      {monthOptions.map((opt) => (
+                        <option
+                          key={`from-${opt.value}`}
+                          value={opt.value}
+                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[11px] text-slate-400">ถึง</span>
+                    <select
+                      value={monthTo}
+                      onChange={(e) => onMonthToChange(e.target.value)}
+                      aria-label="ช่วงเวลา เดือน-ปี สิ้นสุด"
+                      className="text-xs font-medium bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer rounded"
+                    >
+                      <option value="" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">ทั้งหมด</option>
+                      {monthOptions.map((opt) => (
+                        <option
+                          key={`to-${opt.value}`}
+                          value={opt.value}
+                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
 
-              <select
-                value={selectedDma}
-                onChange={(e) => onDmaChange(e.target.value)}
-                aria-label="กรองตามเขต DMA"
-                className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-600 font-mono"
-              >
-                <option value="all">ทุกเขต DMA</option>
-                {dmaOptions.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+              {/* Rows per page selector: 5, 10, 25, 50 */}
+              <div className="flex items-center gap-2 shrink-0">
+                <label
+                  htmlFor="table-rows-per-page"
+                  className="text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                >
+                  แสดงแถว:
+                </label>
+                <select
+                  id="table-rows-per-page"
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="px-2.5 py-1.5 text-xs font-mono font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:border-sky-600"
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size} รายการ
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-900 rounded-lg">
                 <button
                   type="button"
@@ -197,28 +320,17 @@ export const LeakTableView: React.FC<LeakTableViewProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
 
-            {/* Rows per page selector: 5, 10, 25, 50 */}
-            <div className="flex items-center gap-2 shrink-0">
-              <label
-                htmlFor="table-rows-per-page"
-                className="text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap"
-              >
-                แสดงแถว:
-              </label>
-              <select
-                id="table-rows-per-page"
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-                className="px-2.5 py-1.5 text-xs font-mono font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:border-sky-600"
-              >
-                {PAGE_SIZE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>
-                    {size} รายการ
-                  </option>
-                ))}
-              </select>
+              {hasActiveFilter && onResetFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-900/30 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ล้างตัวกรองทั้งหมด</span>
+                </button>
+              )}
             </div>
           </div>
 
