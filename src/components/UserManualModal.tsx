@@ -273,9 +273,10 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({
                     <p className="text-xs text-sky-100 mt-1">
                       การประปาส่วนภูมิภาค (กปภ.) สาขากำแพงเพชร · ครอบคลุมพื้นที่จ่ายน้ำ DMA-01 ถึง DMA-20
                     </p>
-                    <p className="text-[10.5px] text-sky-200 mt-1.5">
-                      พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย · #นายสามารถ บุญกัน นายช่างโยธา 6
-                    </p>
+                    <div className="text-[10.5px] text-sky-200 mt-1.5 leading-snug space-y-0.5">
+                      <p>พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย · #</p>
+                      <p>#นายธวัชชัย ทองไทย หัวหน้างาน 8 # นายสามารถ บุญกัน นายช่างโยธา 6#</p>
+                    </div>
                   </div>
                 </div>
 
@@ -1522,8 +1523,11 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({
                     <span className="font-semibold text-[#0A4999]">
                       การประปาส่วนภูมิภาค (กปภ.) สาขากำแพงเพชร
                     </span>
-                    <span className="text-slate-600">
-                      พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย · #นายสามารถ บุญกัน นายช่างโยธา 6
+                    <span className="text-slate-600 text-right leading-snug">
+                      <span className="block">พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย · #</span>
+                      <span className="block">
+                        #นายธวัชชัย ทองไทย หัวหน้างาน 8 # นายสามารถ บุญกัน นายช่างโยธา 6#
+                      </span>
                     </span>
                   </div>
                 </div>

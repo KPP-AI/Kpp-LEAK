@@ -2035,13 +2035,10 @@ export default function App() {
         </main>
 
         <footer className="py-2.5 sm:py-3 px-4 text-center border-t border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/60">
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย
-            <span className="hidden sm:inline mx-2 text-slate-300 dark:text-slate-700">
-              ·
-            </span>
-            <span className="block sm:inline">#นายสามารถ บุญกัน นายช่างโยธา 6</span>
-          </p>
+          <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-relaxed space-y-0.5">
+            <p>พัฒนาโดย # งานบริการและควบคุมน้ำสูญเสีย · #</p>
+            <p>#นายธวัชชัย ทองไทย หัวหน้างาน 8 # นายสามารถ บุญกัน นายช่างโยธา 6#</p>
+          </div>
         </footer>
 
         {/* Create / Edit Leak Drawer */}
