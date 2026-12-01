@@ -31,6 +31,7 @@ import {
 } from './types/leak';
 import {
   deleteLeakById,
+  ensureUniqueLeaks,
   loadLeaks,
   saveAllLeaks,
   upsertLeak,
@@ -283,9 +284,11 @@ export default function App() {
         const incoming = normalizeLeakPhotos(payload.leak);
         setLeaks((prev) => {
           const exists = prev.some((x) => x.id === incoming.id);
-          const next = exists
-            ? prev.map((x) => (x.id === incoming.id ? incoming : x))
-            : [incoming, ...prev];
+          const next = ensureUniqueLeaks(
+            exists
+              ? prev.map((x) => (x.id === incoming.id ? incoming : x))
+              : [incoming, ...prev]
+          );
           leaksRef.current = next;
           return next;
         });
@@ -303,7 +306,9 @@ export default function App() {
         payload.action === 'replace' &&
         Array.isArray(payload.leaks)
       ) {
-        const nextList = payload.leaks.map(normalizeLeakPhotos);
+        const nextList = ensureUniqueLeaks(
+          payload.leaks.map(normalizeLeakPhotos)
+        );
         leaksRef.current = nextList;
         setLeaks(nextList);
         void saveAllLeaks(nextList);
@@ -329,13 +334,15 @@ export default function App() {
     let active = true;
     loadLeaks().then(async (loadedItems) => {
       if (!active) return;
-      const items = loadedItems.map(normalizeLeakPhotos);
+      const items = ensureUniqueLeaks(loadedItems.map(normalizeLeakPhotos));
       setLeaks(items);
       leaksRef.current = items;
 
       const srv = await fetchServerLeaks();
       if (!active) return;
-      const serverLeaks = (srv.leaks || []).map(normalizeLeakPhotos);
+      const serverLeaks = ensureUniqueLeaks(
+        (srv.leaks || []).map(normalizeLeakPhotos)
+      );
       if (srv.ok && srv.version > 0 && serverLeaks.length > 0) {
         syncVersionRef.current = srv.version;
         leaksRef.current = serverLeaks;
@@ -359,7 +366,9 @@ export default function App() {
           if (!active) return;
           setAppsScriptInfo(res.info);
 
-          const cleanScriptLeaks = res.leaks.map(normalizeLeakPhotos);
+          const cleanScriptLeaks = ensureUniqueLeaks(
+            res.leaks.map(normalizeLeakPhotos)
+          );
 
           // If server wasn't seeded yet, hydrate from Apps Script and seed server for all clients
           if (srv.version === 0 && cleanScriptLeaks.length > 0) {
@@ -511,7 +520,9 @@ export default function App() {
           preferredTab,
           res.accessToken
         );
-        const parsed = sheetRowsToLeaks(values, leaksRef.current);
+        const parsed = ensureUniqueLeaks(
+          sheetRowsToLeaks(values, leaksRef.current)
+        );
         if (parsed.length > 0) {
           await saveAllLeaks(parsed);
           leaksRef.current = parsed;
@@ -655,24 +666,26 @@ export default function App() {
               dedupePhotos(item.photos || []),
             ])
           );
-          const mergedLeaks = leaksRef.current.map((current) => {
-            const syncedPhotos = drivePhotoByLeakId.get(current.id);
-            if (!syncedPhotos) return normalizeLeakPhotos(current);
-            const nextPhotos = dedupePhotos(
-              (current.photos || []).map((p) => {
-                if (p.driveFileId && p.driveUrl) return p;
-                const match = syncedPhotos.find((sp) => sp.id === p.id);
-                return match
-                  ? {
-                      ...p,
-                      driveFileId: match.driveFileId || p.driveFileId,
-                      driveUrl: match.driveUrl || p.driveUrl,
-                    }
-                  : p;
-              })
-            );
-            return {...current, photos: nextPhotos};
-          });
+          const mergedLeaks = ensureUniqueLeaks(
+            leaksRef.current.map((current) => {
+              const syncedPhotos = drivePhotoByLeakId.get(current.id);
+              if (!syncedPhotos) return normalizeLeakPhotos(current);
+              const nextPhotos = dedupePhotos(
+                (current.photos || []).map((p) => {
+                  if (p.driveFileId && p.driveUrl) return p;
+                  const match = syncedPhotos.find((sp) => sp.id === p.id);
+                  return match
+                    ? {
+                        ...p,
+                        driveFileId: match.driveFileId || p.driveFileId,
+                        driveUrl: match.driveUrl || p.driveUrl,
+                      }
+                    : p;
+                })
+              );
+              return {...current, photos: nextPhotos};
+            })
+          );
 
           await saveAllLeaks(mergedLeaks);
           leaksRef.current = mergedLeaks;
@@ -889,7 +902,9 @@ export default function App() {
   const refreshSheetSilently = useCallback(async () => {
     try {
       const srv = await fetchServerLeaks();
-      const serverLeaks = (srv.leaks || []).map(normalizeLeakPhotos);
+      const serverLeaks = ensureUniqueLeaks(
+        (srv.leaks || []).map(normalizeLeakPhotos)
+      );
       if (srv.ok && srv.version > syncVersionRef.current) {
         syncVersionRef.current = srv.version;
         leaksRef.current = serverLeaks;
@@ -906,7 +921,9 @@ export default function App() {
           leaksRef.current
         );
         setAppsScriptInfo(res.info);
-        const cleanScriptLeaks = res.leaks.map(normalizeLeakPhotos);
+        const cleanScriptLeaks = ensureUniqueLeaks(
+          res.leaks.map(normalizeLeakPhotos)
+        );
         if (cleanScriptLeaks.length > 0) {
           await saveAllLeaks(cleanScriptLeaks);
           leaksRef.current = cleanScriptLeaks;
@@ -920,7 +937,9 @@ export default function App() {
           activeSheetTab,
           accessToken
         );
-        const parsed = sheetRowsToLeaks(values, leaksRef.current);
+        const parsed = ensureUniqueLeaks(
+          sheetRowsToLeaks(values, leaksRef.current)
+        );
         if (parsed.length > 0) {
           await saveAllLeaks(parsed);
           leaksRef.current = parsed;
@@ -1019,9 +1038,11 @@ export default function App() {
 
       await upsertLeak(finalLeak);
       const exists = Boolean(existing);
-      const nextLeaks = exists
-        ? base.map((x) => (x.id === finalLeak.id ? finalLeak : x))
-        : [finalLeak, ...base];
+      const nextLeaks = ensureUniqueLeaks(
+        exists
+          ? base.map((x) => (x.id === finalLeak.id ? finalLeak : x))
+          : [finalLeak, ...base]
+      );
       leaksRef.current = nextLeaks;
       setLeaks(nextLeaks);
       setDrawerOpen(false);
@@ -1296,7 +1317,7 @@ export default function App() {
   );
 
   const handleImportFromSheet = useCallback(async (loaded: LeakPoint[]) => {
-    const cleanLoaded = loaded.map(normalizeLeakPhotos);
+    const cleanLoaded = ensureUniqueLeaks(loaded.map(normalizeLeakPhotos));
     await saveAllLeaks(cleanLoaded);
     leaksRef.current = cleanLoaded;
     setLeaks(cleanLoaded);
@@ -1309,7 +1330,7 @@ export default function App() {
   }, []);
 
   const handleLeaksUpdated = useCallback(async (updated: LeakPoint[]) => {
-    const cleanUpdated = updated.map(normalizeLeakPhotos);
+    const cleanUpdated = ensureUniqueLeaks(updated.map(normalizeLeakPhotos));
     await saveAllLeaks(cleanUpdated);
     leaksRef.current = cleanUpdated;
     setLeaks(cleanUpdated);

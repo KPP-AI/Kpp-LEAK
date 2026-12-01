@@ -21,7 +21,7 @@ export const LeakPhotoImage: React.FC<LeakPhotoImageProps> = ({
   useEffect(() => {
     setAttemptIdx(0);
     setExhausted(false);
-  }, [photo.id, photo.url, photo.driveFileId]);
+  }, [photo.id, photo.url, photo.driveFileId, photo.driveUrl]);
 
   const currentSrc = candidates[attemptIdx];
 

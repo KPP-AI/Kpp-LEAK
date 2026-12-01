@@ -757,7 +757,10 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
 
         {/* Selected Pin Detail Card (Clean Desktop Floating Card & Mobile Bottom Sheet) */}
         {selectedLeak && selectedColors && !isPickingLocation && !hideSelectedCard && (
-          <div className="absolute bottom-2 left-2 right-2 sm:bottom-auto sm:left-auto sm:top-3 sm:right-3 sm:w-[300px] z-[500] max-h-[calc(100%-16px)] overflow-y-auto bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl p-3">
+          <div
+            key={selectedLeak.id}
+            className="absolute bottom-2 left-2 right-2 sm:bottom-auto sm:left-auto sm:top-3 sm:right-3 sm:w-[300px] z-[500] max-h-[calc(100%-16px)] overflow-y-auto bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl p-3"
+          >
             {/* Header Row */}
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -800,6 +803,7 @@ export const LeakMapWorkspace: React.FC<LeakMapWorkspaceProps> = ({
                   className="relative w-20 h-20 sm:w-full sm:h-32 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 group"
                 >
                   <LeakPhotoImage
+                    key={`${selectedLeak.id}-${selectedLeak.photos[0].id || 'photo'}`}
                     photo={selectedLeak.photos[0]}
                     alt={
                       selectedLeak.photos[0].caption ||

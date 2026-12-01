@@ -139,6 +139,81 @@ function normalizeLeak(item: LeakPoint): LeakPoint {
   };
 }
 
+function getLeakCloneKey(leak: LeakPoint): string {
+  const latKey =
+    typeof leak.lat === 'number' && Number.isFinite(leak.lat)
+      ? leak.lat.toFixed(6)
+      : '';
+  const lngKey =
+    typeof leak.lng === 'number' && Number.isFinite(leak.lng)
+      ? leak.lng.toFixed(6)
+      : '';
+  const photoKey = dedupePhotos(leak.photos || [])
+    .map((p) => p.driveFileId || p.driveUrl || p.url)
+    .sort()
+    .join('|');
+  const pipeKey = formatPipeSpec(leak.pipeType, leak.pipeSize) || leak.pipeSpec || '';
+
+  return [
+    (leak.dma || '').trim().toUpperCase(),
+    (leak.no || '').trim().toUpperCase(),
+    (leak.reportDate || '').trim(),
+    latKey,
+    lngKey,
+    (leak.locationName || '').trim(),
+    pipeKey.trim(),
+    (leak.technician || '').trim(),
+    (leak.repairMethod || '').trim(),
+    leak.severity,
+    photoKey,
+  ].join('::');
+}
+
+/**
+ * Collapses exact duplicate leak clones and guarantees every LeakPoint has a unique id.
+ */
+export function ensureUniqueLeaks(items: LeakPoint[]): LeakPoint[] {
+  const dedupedByClone: LeakPoint[] = [];
+  const cloneIndexMap = new Map<string, number>();
+
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = normalizeLeak(raw);
+    const cloneKey = getLeakCloneKey(item);
+    const existingIdx = cloneIndexMap.get(cloneKey);
+
+    if (existingIdx !== undefined) {
+      const existing = dedupedByClone[existingIdx];
+      dedupedByClone[existingIdx] = {
+        ...existing,
+        photos: dedupePhotos([...existing.photos, ...item.photos]),
+        updatedAt:
+          new Date(item.updatedAt || 0).getTime() >
+          new Date(existing.updatedAt || 0).getTime()
+            ? item.updatedAt
+            : existing.updatedAt,
+      };
+      continue;
+    }
+
+    cloneIndexMap.set(cloneKey, dedupedByClone.length);
+    dedupedByClone.push(item);
+  }
+
+  const usedIds = new Set<string>();
+  return dedupedByClone.map((item, idx) => {
+    const baseId = (item.id || '').trim() || `leak-${idx + 1}`;
+    let candidate = baseId;
+    let suffix = 2;
+    while (usedIds.has(candidate)) {
+      candidate = `${baseId}-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(candidate);
+    return candidate === item.id ? item : {...item, id: candidate};
+  });
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -171,15 +246,13 @@ export async function loadLeaks(): Promise<LeakPoint[]> {
       return INITIAL_SEED_LEAKS;
     }
 
-    return items
-      .map(normalizeLeak)
-      .sort(
-        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-      );
+    return ensureUniqueLeaks(items).sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    );
   } catch {
     try {
       const raw = localStorage.getItem('hydropin_leaks_fallback');
-      if (raw) return (JSON.parse(raw) as LeakPoint[]).map(normalizeLeak);
+      if (raw) return ensureUniqueLeaks(JSON.parse(raw) as LeakPoint[]);
     } catch {
       // ignore
     }
@@ -188,6 +261,7 @@ export async function loadLeaks(): Promise<LeakPoint[]> {
 }
 
 export async function saveAllLeaks(leaks: LeakPoint[]): Promise<void> {
+  const uniqueLeaks = ensureUniqueLeaks(leaks);
   localStorage.setItem(SEEDED_KEY, '1');
   try {
     const db = await openDb();
@@ -195,14 +269,17 @@ export async function saveAllLeaks(leaks: LeakPoint[]): Promise<void> {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       store.clear();
-      for (const item of leaks) {
+      for (const item of uniqueLeaks) {
         store.put(item);
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    localStorage.setItem('hydropin_leaks_fallback', JSON.stringify(leaks));
+    localStorage.setItem(
+      'hydropin_leaks_fallback',
+      JSON.stringify(uniqueLeaks)
+    );
   }
 }
 

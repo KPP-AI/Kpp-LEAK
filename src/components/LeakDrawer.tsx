@@ -205,7 +205,9 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
     const combinedPipe = formatPipeSpec(pipeType, pipeSize);
 
     return {
-      id: initialLeak?.id || `leak-${Date.now()}`,
+      id:
+        initialLeak?.id ||
+        `leak-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       dma: resolvedDma,
       no: no.trim() || getNextNoForDma(resolvedDma, leaks),
       reportDate: reportDate || todayIso,

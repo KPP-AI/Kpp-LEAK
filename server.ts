@@ -226,6 +226,92 @@ function normalizeServerLeak(leak: ServerLeakRecord): ServerLeakRecord {
   };
 }
 
+function getServerLeakCloneKey(leak: ServerLeakRecord): string {
+  const lat = typeof leak.lat === 'number' && Number.isFinite(leak.lat) ? leak.lat.toFixed(6) : '';
+  const lng = typeof leak.lng === 'number' && Number.isFinite(leak.lng) ? leak.lng.toFixed(6) : '';
+  const photoKey = dedupeServerPhotos(leak.photos)
+    .map((p) => p.driveFileId || p.driveUrl || p.url || '')
+    .sort()
+    .join('|');
+  const dma = typeof leak.dma === 'string' ? leak.dma.trim().toUpperCase() : '';
+  const no = typeof leak.no === 'string' ? leak.no.trim().toUpperCase() : '';
+  const reportDate = typeof leak.reportDate === 'string' ? leak.reportDate.trim() : '';
+  const locationName = typeof leak.locationName === 'string' ? leak.locationName.trim() : '';
+  const pipeSpec = typeof leak.pipeSpec === 'string' ? leak.pipeSpec.trim() : '';
+  const technician = typeof leak.technician === 'string' ? leak.technician.trim() : '';
+  const repairMethod = typeof leak.repairMethod === 'string' ? leak.repairMethod.trim() : '';
+  const severity = typeof leak.severity === 'string' ? leak.severity.trim() : '';
+
+  return [
+    dma,
+    no,
+    reportDate,
+    lat,
+    lng,
+    locationName,
+    pipeSpec,
+    technician,
+    repairMethod,
+    severity,
+    photoKey,
+  ].join('::');
+}
+
+function ensureUniqueServerLeaks(
+  leaks: ServerLeakRecord[]
+): {leaks: ServerLeakRecord[]; repaired: boolean} {
+  let repaired = false;
+  const deduped: ServerLeakRecord[] = [];
+  const cloneMap = new Map<string, number>();
+
+  for (const raw of leaks) {
+    if (!raw || typeof raw !== 'object') {
+      repaired = true;
+      continue;
+    }
+    const normalized = normalizeServerLeak(raw);
+    const cloneKey = getServerLeakCloneKey(normalized);
+    const existingIdx = cloneMap.get(cloneKey);
+    if (existingIdx !== undefined) {
+      repaired = true;
+      const existing = deduped[existingIdx];
+      deduped[existingIdx] = {
+        ...existing,
+        photos: dedupeServerPhotos([
+          ...(existing.photos || []),
+          ...(normalized.photos || []),
+        ]),
+      };
+      continue;
+    }
+    cloneMap.set(cloneKey, deduped.length);
+    deduped.push(normalized);
+  }
+
+  const usedIds = new Set<string>();
+  const unique = deduped.map((item, idx) => {
+    const baseId =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim()
+        : `leak-${idx + 1}`;
+    let candidate = baseId;
+    let suffix = 2;
+    while (usedIds.has(candidate)) {
+      repaired = true;
+      candidate = `${baseId}-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(candidate);
+    if (candidate !== item.id) {
+      repaired = true;
+      return {...item, id: candidate};
+    }
+    return item;
+  });
+
+  return {leaks: unique, repaired};
+}
+
 let serverLeaks: ServerLeakRecord[] = [];
 let serverVersion = 0;
 let serverUpdatedAt = new Date().toISOString();
@@ -241,25 +327,30 @@ function loadPersistedStore(): void {
       leaks?: ServerLeakRecord[];
     };
     if (Array.isArray(parsed?.leaks)) {
-      serverLeaks = parsed.leaks
-        .filter(
-          (item): item is ServerLeakRecord =>
-            Boolean(item) &&
-            typeof item === 'object' &&
-            typeof item.id === 'string' &&
-            item.id.trim().length > 0
-        )
-        .map(normalizeServerLeak);
-      serverVersion =
+      const validRaw = parsed.leaks.filter(
+        (item): item is ServerLeakRecord =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof item.id === 'string' &&
+          item.id.trim().length > 0
+      );
+      const {leaks: cleaned, repaired} = ensureUniqueServerLeaks(validRaw);
+      serverLeaks = cleaned;
+      const baseVersion =
         typeof parsed.version === 'number' && parsed.version > 0
           ? parsed.version
           : serverLeaks.length > 0
             ? 1
             : 0;
-      serverUpdatedAt =
-        typeof parsed.updatedAt === 'string' && parsed.updatedAt
+      serverVersion = repaired ? baseVersion + 1 : baseVersion;
+      serverUpdatedAt = repaired
+        ? new Date().toISOString()
+        : typeof parsed.updatedAt === 'string' && parsed.updatedAt
           ? parsed.updatedAt
           : new Date().toISOString();
+      if (repaired) {
+        savePersistedStore();
+      }
     }
   } catch (err) {
     console.warn('Could not load persisted leak store:', err);
@@ -376,14 +467,13 @@ async function startServer() {
         Array.isArray(body?.leaks) &&
         body.leaks.length > 0
       ) {
-        serverLeaks = body.leaks
-          .filter(
-            (item): item is ServerLeakRecord =>
-              Boolean(item) &&
-              typeof item === 'object' &&
-              typeof (item as ServerLeakRecord).id === 'string'
-          )
-          .map(normalizeServerLeak);
+        const validRaw = body.leaks.filter(
+          (item): item is ServerLeakRecord =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as ServerLeakRecord).id === 'string'
+        );
+        serverLeaks = ensureUniqueServerLeaks(validRaw).leaks;
         serverVersion = 1;
         serverUpdatedAt = new Date().toISOString();
         savePersistedStore();
@@ -420,7 +510,7 @@ async function startServer() {
           item.id === leak.id ? leak : item
         );
       } else {
-        serverLeaks = [leak, ...serverLeaks];
+        serverLeaks = ensureUniqueServerLeaks([leak, ...serverLeaks]).leaks;
       }
 
       serverVersion += 1;
@@ -478,14 +568,13 @@ async function startServer() {
         res.status(400).json({ok: false, error: 'Invalid leaks list'});
         return;
       }
-      serverLeaks = body.leaks
-        .filter(
-          (item): item is ServerLeakRecord =>
-            Boolean(item) &&
-            typeof item === 'object' &&
-            typeof (item as ServerLeakRecord).id === 'string'
-        )
-        .map(normalizeServerLeak);
+      const validRaw = body.leaks.filter(
+        (item): item is ServerLeakRecord =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as ServerLeakRecord).id === 'string'
+      );
+      serverLeaks = ensureUniqueServerLeaks(validRaw).leaks;
       serverVersion += 1;
       serverUpdatedAt = new Date().toISOString();
       savePersistedStore();

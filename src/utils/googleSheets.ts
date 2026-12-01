@@ -8,6 +8,7 @@ import {
 } from '../types/leak';
 import {moveFileToDriveFolder} from './googleDrive';
 import {dedupePhotos, mergeDriveAndLocalPhotos} from './photoUtils';
+import {ensureUniqueLeaks} from './storage';
 
 export const SHEET_HEADERS = [
   'DMA',
@@ -201,8 +202,27 @@ export function sheetRowsToLeaks(
 
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
-  const result: LeakPoint[] = [];
-  const usedMatchedIds = new Set<string>();
+
+  interface ParsedSheetRow {
+    rowIndex: number;
+    dma: string;
+    no: string;
+    reportDate: string;
+    workDetails: string;
+    locationName: string;
+    lat: number | null;
+    lng: number | null;
+    pipeType: string;
+    pipeSize: string;
+    pipeSpec: string;
+    technician: string;
+    repairMethod: string;
+    severity: LeakSeverity;
+    drivePhotos: LeakPhoto[];
+    matchedLocal?: LeakPoint;
+  }
+
+  const parsedRows: ParsedSheetRow[] = [];
 
   for (let i = startRow; i < values.length; i++) {
     const row = values[i] || [];
@@ -225,16 +245,6 @@ export function sheetRowsToLeaks(
         .replace(/^-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+$/g, '')
         .trim();
 
-    const matchedLocal = existingLeaks.find(
-      (item) =>
-        !usedMatchedIds.has(item.id) &&
-        item.dma.trim().toLowerCase() === dma.toLowerCase() &&
-        item.no.trim().toLowerCase() === no.toLowerCase()
-    );
-    if (matchedLocal) {
-      usedMatchedIds.add(matchedLocal.id);
-    }
-
     const rawPipeSpec = (row[colPipe] || '').trim();
     const rawPipeType = colPipeType >= 0 ? (row[colPipeType] || '').trim() : '';
     const rawPipeSize = colPipeSize >= 0 ? (row[colPipeSize] || '').trim() : '';
@@ -245,35 +255,145 @@ export function sheetRowsToLeaks(
     );
 
     const drivePhotos = parseDrivePhotoLinks(row[colPhotos] || '', i);
-    const resolvedPhotos = matchedLocal
-      ? mergeDriveAndLocalPhotos(drivePhotos, matchedLocal.photos)
-      : drivePhotos;
-
     const legacyStatusVal =
       colLegacyStatus >= 0 ? row[colLegacyStatus] || '' : '';
 
-    result.push({
-      id: matchedLocal?.id || `leak-sheet-${i}`,
+    parsedRows.push({
+      rowIndex: i,
       dma,
       no,
       reportDate,
       workDetails,
       locationName: cleanedLocationName,
-      lat: fallbackCoords.lat ?? matchedLocal?.lat ?? null,
-      lng: fallbackCoords.lng ?? matchedLocal?.lng ?? null,
+      lat: fallbackCoords.lat,
+      lng: fallbackCoords.lng,
       pipeType,
       pipeSize,
       pipeSpec: rawPipeSpec || formatPipeSpec(pipeType, pipeSize),
       technician: (row[colTech] || '').trim(),
       repairMethod: (row[colRepair] || '').trim(),
       severity: parseSeverityLabel(row[colSeverity] || '', legacyStatusVal),
-      photos: resolvedPhotos,
-      reportedAt: matchedLocal?.reportedAt || now,
-      updatedAt: now,
+      drivePhotos,
     });
   }
 
-  return result;
+  // Collapse exact duplicate rows in the sheet before ID matching so duplicates do not steal or collide IDs
+  const cleanExisting = ensureUniqueLeaks(existingLeaks || []);
+  const dedupedRows: ParsedSheetRow[] = [];
+  const seenRowFingerprints = new Set<string>();
+
+  for (const row of parsedRows) {
+    const photoSig = row.drivePhotos
+      .map((p) => p.driveFileId || p.driveUrl || p.url)
+      .sort()
+      .join('|');
+    const rowFingerprint = [
+      row.dma.toLowerCase(),
+      row.no.toLowerCase(),
+      row.reportDate,
+      row.lat !== null ? row.lat.toFixed(6) : '',
+      row.lng !== null ? row.lng.toFixed(6) : '',
+      row.locationName,
+      row.pipeSpec,
+      row.technician,
+      row.repairMethod,
+      row.severity,
+      photoSig,
+    ].join('::');
+
+    if (seenRowFingerprints.has(rowFingerprint)) continue;
+    seenRowFingerprints.add(rowFingerprint);
+    dedupedRows.push(row);
+  }
+
+  // Pass 1: Claim existing local IDs first (preferring strongest coordinate/date/location match)
+  const usedLocalIds = new Set<string>();
+  const rowScore = (row: ParsedSheetRow, item: LeakPoint): number => {
+    if (
+      item.dma.trim().toLowerCase() !== row.dma.toLowerCase() ||
+      item.no.trim().toLowerCase() !== row.no.toLowerCase()
+    ) {
+      return -1;
+    }
+    let score = 1;
+    if (
+      row.lat !== null &&
+      row.lng !== null &&
+      item.lat !== null &&
+      item.lng !== null &&
+      Math.abs(item.lat - row.lat) < 0.0002 &&
+      Math.abs(item.lng - row.lng) < 0.0002
+    ) {
+      score += 4;
+    }
+    if ((item.reportDate || '') === row.reportDate) {
+      score += 2;
+    }
+    if ((item.locationName || '').trim() === row.locationName) {
+      score += 1;
+    }
+    return score;
+  };
+
+  for (const row of dedupedRows) {
+    let bestMatch: LeakPoint | undefined;
+    let bestScore = -1;
+    for (const item of cleanExisting) {
+      if (usedLocalIds.has(item.id)) continue;
+      const sc = rowScore(row, item);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestMatch = item;
+      }
+    }
+    if (bestMatch && bestScore >= 1) {
+      row.matchedLocal = bestMatch;
+      usedLocalIds.add(bestMatch.id);
+    }
+  }
+
+  // Pass 2: Assign guaranteed-unique IDs (never reusing any claimed ID)
+  const assignedIds = new Set<string>(usedLocalIds);
+  const result: LeakPoint[] = dedupedRows.map((row) => {
+    const matchedLocal = row.matchedLocal;
+    let id = matchedLocal?.id;
+    if (!id) {
+      let candidate = `leak-sheet-${row.rowIndex}`;
+      let suffix = 2;
+      while (assignedIds.has(candidate)) {
+        candidate = `leak-sheet-${row.rowIndex}-${suffix}`;
+        suffix += 1;
+      }
+      id = candidate;
+      assignedIds.add(id);
+    }
+
+    const resolvedPhotos = matchedLocal
+      ? mergeDriveAndLocalPhotos(row.drivePhotos, matchedLocal.photos)
+      : row.drivePhotos;
+
+    return {
+      id,
+      dma: row.dma,
+      no: row.no,
+      reportDate: row.reportDate,
+      workDetails: row.workDetails,
+      locationName: row.locationName,
+      lat: row.lat ?? matchedLocal?.lat ?? null,
+      lng: row.lng ?? matchedLocal?.lng ?? null,
+      pipeType: row.pipeType,
+      pipeSize: row.pipeSize,
+      pipeSpec: row.pipeSpec,
+      technician: row.technician,
+      repairMethod: row.repairMethod,
+      severity: row.severity,
+      photos: resolvedPhotos,
+      reportedAt: matchedLocal?.reportedAt || now,
+      updatedAt: now,
+    };
+  });
+
+  return ensureUniqueLeaks(result);
 }
 
 async function handleApiResponse<T>(res: Response): Promise<T> {
