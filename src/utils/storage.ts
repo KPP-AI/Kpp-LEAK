@@ -214,6 +214,53 @@ export function ensureUniqueLeaks(items: LeakPoint[]): LeakPoint[] {
   });
 }
 
+function leakDomainFingerprint(item: LeakPoint): string {
+  const latStr =
+    typeof item.lat === 'number' && Number.isFinite(item.lat)
+      ? item.lat.toFixed(5)
+      : '';
+  const lngStr =
+    typeof item.lng === 'number' && Number.isFinite(item.lng)
+      ? item.lng.toFixed(5)
+      : '';
+  const pipeStr =
+    formatPipeSpec(item.pipeType, item.pipeSize) || item.pipeSpec || '';
+  const photoKeys = dedupePhotos(item.photos || [])
+    .map(
+      (p) =>
+        p.driveFileId ||
+        p.driveUrl ||
+        (p.url.startsWith('data:') ? `data:${p.url.length}` : p.url)
+    )
+    .sort()
+    .join(',');
+
+  return [
+    (item.dma || '').trim().toUpperCase(),
+    (item.no || '').trim().toUpperCase(),
+    (item.reportDate || '').trim(),
+    (item.workDetails || '').trim(),
+    (item.locationName || '').trim(),
+    latStr,
+    lngStr,
+    pipeStr.trim(),
+    (item.technician || '').trim(),
+    (item.repairMethod || '').trim(),
+    item.severity,
+    photoKeys,
+  ].join('|');
+}
+
+export function haveLeaksChanged(a: LeakPoint[], b: LeakPoint[]): boolean {
+  if (a.length !== b.length) return true;
+  const sigA = a.map(leakDomainFingerprint).sort();
+  const sigB = b.map(leakDomainFingerprint).sort();
+  for (let i = 0; i < sigA.length; i++) {
+    if (sigA[i] !== sigB[i]) return true;
+  }
+  return false;
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);

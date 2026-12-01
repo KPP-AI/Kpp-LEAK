@@ -190,7 +190,7 @@ export function subscribeRealtimeSync(options: {
         !closed &&
         srv.ok &&
         srv.version > Math.max(getLocalVersion(), lastNotifiedVersion) &&
-        srv.leaks.length > 0
+        Array.isArray(srv.leaks)
       ) {
         lastNotifiedVersion = srv.version;
         onSyncEvent({
@@ -247,6 +247,9 @@ export function subscribeRealtimeSync(options: {
         // ignore malformed SSE event
       }
     });
+    eventSource.onerror = () => {
+      void syncFromServerIfNewer();
+    };
   }
 
   // Catch up immediately when returning to tab, regaining network, or restoring mobile Safari page
@@ -259,11 +262,11 @@ export function subscribeRealtimeSync(options: {
   window.addEventListener('pageshow', onFocusOrVisible);
   document.addEventListener('visibilitychange', onFocusOrVisible);
 
-  // Lightweight safety poll every 6s while visible so mobile/desktop never drift if SSE drops
+  // Lightweight safety poll every 3s while visible so mobile/desktop never drift if SSE drops
   const pollTimer = window.setInterval(() => {
     if (document.visibilityState === 'hidden') return;
     void syncFromServerIfNewer();
-  }, 6000);
+  }, 3000);
 
   return () => {
     closed = true;

@@ -402,7 +402,7 @@ async function startServer() {
 
     sseClients.add(res);
     res.write(
-      `event: connected\ndata: ${JSON.stringify({
+      `retry: 2000\nevent: connected\ndata: ${JSON.stringify({
         version: serverVersion,
         updatedAt: serverUpdatedAt,
       })}\n\n`

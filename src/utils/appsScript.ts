@@ -78,9 +78,10 @@ export async function fetchLeaksViaAppsScript(
   leaks: LeakPoint[];
   info: AppsScriptConnectionInfo;
 }> {
+  const ts = Date.now();
   const urlWithQuery = scriptUrl.includes('?')
-    ? `${scriptUrl}&action=read`
-    : `${scriptUrl}?action=read`;
+    ? `${scriptUrl}&action=read&_ts=${ts}`
+    : `${scriptUrl}?action=read&_ts=${ts}`;
 
   const res = await fetch(urlWithQuery, {
     method: 'GET',

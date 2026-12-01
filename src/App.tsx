@@ -32,6 +32,7 @@ import {
 import {
   deleteLeakById,
   ensureUniqueLeaks,
+  haveLeaksChanged,
   loadLeaks,
   saveAllLeaks,
   upsertLeak,
@@ -222,6 +223,9 @@ export default function App() {
   const syncVersionRef = useRef<number>(0);
   const appsScriptRunningRef = useRef(false);
   const appsScriptQueuedReasonRef = useRef<string | null>(null);
+  const lastLocalMutationAtRef = useRef<number>(0);
+  const sheetRefreshRunningRef = useRef(false);
+  const lastSheetPollAtRef = useRef<number>(0);
   useEffect(() => {
     leaksRef.current = leaks;
   }, [leaks]);
@@ -370,7 +374,9 @@ export default function App() {
             res.leaks.map(normalizeLeakPhotos)
           );
 
-          // If server wasn't seeded yet, hydrate from Apps Script and seed server for all clients
+          // If server wasn't seeded yet, hydrate from Apps Script and seed server for all clients.
+          // If server WAS already hydrated (e.g. mobile Shared URL container vs desktop Dev URL container),
+          // reconcile immediately whenever Google Sheet contains newer/added/edited leaks.
           if (srv.version === 0 && cleanScriptLeaks.length > 0) {
             await saveAllLeaks(cleanScriptLeaks);
             if (!active) return;
@@ -384,6 +390,25 @@ export default function App() {
               silent: true,
             });
             if (ver) syncVersionRef.current = ver;
+          } else if (
+            cleanScriptLeaks.length > 0 &&
+            Date.now() - lastLocalMutationAtRef.current > 8000 &&
+            haveLeaksChanged(baseItems, cleanScriptLeaks)
+          ) {
+            await saveAllLeaks(cleanScriptLeaks);
+            if (!active) return;
+            leaksRef.current = cleanScriptLeaks;
+            setLeaks(cleanScriptLeaks);
+            setFitBoundsSeq((s) => s + 1);
+            const ver = await publishRealtimeMutation({
+              action: 'replace',
+              leaks: cleanScriptLeaks,
+              reason: 'อัปเดตข้อมูลล่าสุดจาก Google Sheet',
+              silent: true,
+            });
+            if (ver) {
+              syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+            }
           }
         } catch (err) {
           if (!active) return;
@@ -691,6 +716,7 @@ export default function App() {
           leaksRef.current = mergedLeaks;
           setLeaks(mergedLeaks);
           setAppsScriptInfo(res.info);
+          lastLocalMutationAtRef.current = Date.now();
 
           if (res.uploadedCount > 0) {
             const ver = await publishRealtimeMutation({
@@ -725,6 +751,7 @@ export default function App() {
               : 'ซิงค์อัตโนมัติผ่าน Apps Script ไม่สำเร็จ',
         });
       } finally {
+        lastLocalMutationAtRef.current = Date.now();
         appsScriptRunningRef.current = false;
         setIsSyncingSheet(false);
       }
@@ -899,57 +926,130 @@ export default function App() {
     };
   }, [tableFilteredLeaks]);
 
-  const refreshSheetSilently = useCallback(async () => {
-    try {
-      const srv = await fetchServerLeaks();
-      const serverLeaks = ensureUniqueLeaks(
-        (srv.leaks || []).map(normalizeLeakPhotos)
-      );
-      if (srv.ok && srv.version > syncVersionRef.current) {
-        syncVersionRef.current = srv.version;
-        leaksRef.current = serverLeaks;
-        setLeaks(serverLeaks);
-        await saveAllLeaks(serverLeaks);
-        return;
-      }
-      if (srv.ok && srv.version > 0) {
-        return;
-      }
-      if (isValidAppsScriptUrl(appsScriptUrl)) {
-        const res = await fetchLeaksViaAppsScript(
-          appsScriptUrl,
-          leaksRef.current
+  const refreshSheetSilently = useCallback(
+    async (notifyOnChange = false) => {
+      try {
+        const srv = await fetchServerLeaks();
+        const serverLeaks = ensureUniqueLeaks(
+          (srv.leaks || []).map(normalizeLeakPhotos)
         );
-        setAppsScriptInfo(res.info);
-        const cleanScriptLeaks = ensureUniqueLeaks(
-          res.leaks.map(normalizeLeakPhotos)
-        );
-        if (cleanScriptLeaks.length > 0) {
-          await saveAllLeaks(cleanScriptLeaks);
-          leaksRef.current = cleanScriptLeaks;
-          setLeaks(cleanScriptLeaks);
+        if (srv.ok && srv.version > syncVersionRef.current) {
+          syncVersionRef.current = srv.version;
+          leaksRef.current = serverLeaks;
+          setLeaks(serverLeaks);
+          await saveAllLeaks(serverLeaks);
+          if (notifyOnChange) {
+            setSheetToast({
+              type: 'success',
+              text: `อัปเดตข้อมูลล่าสุดทันที (${serverLeaks.length} รายการ)`,
+            });
+            setTimeout(() => setSheetToast(null), 3500);
+          }
+          return;
         }
-        return;
-      }
-      if (connectedSheet && accessToken) {
-        const values = await readSheetValues(
-          connectedSheet.spreadsheetId,
-          activeSheetTab,
-          accessToken
-        );
-        const parsed = ensureUniqueLeaks(
-          sheetRowsToLeaks(values, leaksRef.current)
-        );
-        if (parsed.length > 0) {
-          await saveAllLeaks(parsed);
-          leaksRef.current = parsed;
-          setLeaks(parsed);
+
+        if (isValidAppsScriptUrl(appsScriptUrl)) {
+          if (
+            appsScriptRunningRef.current ||
+            sheetRefreshRunningRef.current ||
+            Date.now() - lastLocalMutationAtRef.current < 8000
+          ) {
+            return;
+          }
+          sheetRefreshRunningRef.current = true;
+          try {
+            const res = await fetchLeaksViaAppsScript(
+              appsScriptUrl,
+              leaksRef.current
+            );
+            setAppsScriptInfo(res.info);
+            const cleanScriptLeaks = ensureUniqueLeaks(
+              res.leaks.map(normalizeLeakPhotos)
+            );
+            if (
+              cleanScriptLeaks.length > 0 &&
+              !appsScriptRunningRef.current &&
+              Date.now() - lastLocalMutationAtRef.current >= 8000 &&
+              haveLeaksChanged(leaksRef.current, cleanScriptLeaks)
+            ) {
+              await saveAllLeaks(cleanScriptLeaks);
+              leaksRef.current = cleanScriptLeaks;
+              setLeaks(cleanScriptLeaks);
+              const ver = await publishRealtimeMutation({
+                action: 'replace',
+                leaks: cleanScriptLeaks,
+                reason: 'อัปเดตข้อมูลล่าสุดจากระบบกลาง',
+                silent: true,
+              });
+              if (ver) {
+                syncVersionRef.current = Math.max(syncVersionRef.current, ver);
+              }
+              if (notifyOnChange) {
+                setSheetToast({
+                  type: 'success',
+                  text: `อัปเดตข้อมูลล่าสุดทันที (${cleanScriptLeaks.length} รายการ)`,
+                });
+                setTimeout(() => setSheetToast(null), 3500);
+              }
+            }
+          } finally {
+            sheetRefreshRunningRef.current = false;
+          }
+          return;
         }
+
+        if (srv.ok && srv.version > 0) {
+          return;
+        }
+
+        if (connectedSheet && accessToken) {
+          const values = await readSheetValues(
+            connectedSheet.spreadsheetId,
+            activeSheetTab,
+            accessToken
+          );
+          const parsed = ensureUniqueLeaks(
+            sheetRowsToLeaks(values, leaksRef.current)
+          );
+          if (parsed.length > 0 && haveLeaksChanged(leaksRef.current, parsed)) {
+            await saveAllLeaks(parsed);
+            leaksRef.current = parsed;
+            setLeaks(parsed);
+          }
+        }
+      } catch {
+        // keep local leaks if background sheet refresh fails
       }
-    } catch {
-      // keep local leaks if background sheet refresh fails
-    }
-  }, [appsScriptUrl, connectedSheet, accessToken, activeSheetTab]);
+    },
+    [appsScriptUrl, connectedSheet, accessToken, activeSheetTab]
+  );
+
+  // Keep mobile and separate app origins (dev preview vs shared mobile URL) continuously synced via Apps Script
+  useEffect(() => {
+    if (!isValidAppsScriptUrl(appsScriptUrl)) return;
+
+    const triggerSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastSheetPollAtRef.current < 1500) return;
+      lastSheetPollAtRef.current = now;
+      void refreshSheetSilently(true);
+    };
+
+    const timer = window.setInterval(triggerSync, 6000);
+    window.addEventListener('focus', triggerSync);
+    window.addEventListener('online', triggerSync);
+    window.addEventListener('pageshow', triggerSync);
+    document.addEventListener('visibilitychange', triggerSync);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', triggerSync);
+      window.removeEventListener('online', triggerSync);
+      window.removeEventListener('pageshow', triggerSync);
+      document.removeEventListener('visibilitychange', triggerSync);
+    };
+  }, [appsScriptUrl, refreshSheetSilently]);
 
   const panToLocation = useCallback(
     (lat: number, lng: number, zoom?: number) => {
@@ -1036,7 +1136,7 @@ export default function App() {
               photos: cleanSavedPhotos,
             };
 
-      await upsertLeak(finalLeak);
+      lastLocalMutationAtRef.current = Date.now();
       const exists = Boolean(existing);
       const nextLeaks = ensureUniqueLeaks(
         exists
@@ -1072,11 +1172,14 @@ export default function App() {
           : `บันทึกผลซ่อม/ภาพถ่าย ${finalLeak.dma} · NO.${finalLeak.no}`
         : `เพิ่มรายการใหม่ ${finalLeak.dma} · NO.${finalLeak.no}`;
 
-      const ver = await publishRealtimeMutation({
-        action: 'upsert',
-        leak: finalLeak,
-        reason,
-      });
+      const [, ver] = await Promise.all([
+        upsertLeak(finalLeak),
+        publishRealtimeMutation({
+          action: 'upsert',
+          leak: finalLeak,
+          reason,
+        }),
+      ]);
       if (ver) {
         syncVersionRef.current = Math.max(syncVersionRef.current, ver);
       }
@@ -1117,8 +1220,8 @@ export default function App() {
   const handleDeleteLeak = useCallback(
     async (id: string) => {
       if (!isAdmin) return;
+      lastLocalMutationAtRef.current = Date.now();
       const target = leaksRef.current.find((x) => x.id === id);
-      await deleteLeakById(id);
       const nextLeaks = leaksRef.current.filter((x) => x.id !== id);
       leaksRef.current = nextLeaks;
       setLeaks(nextLeaks);
@@ -1130,12 +1233,15 @@ export default function App() {
         ? `ลบรายการ ${target.dma} · NO.${target.no}`
         : 'ลบรายการจุดแตกรั่ว';
 
-      const ver = await publishRealtimeMutation({
-        action: 'delete',
-        id,
-        reason,
-        authToken: adminToken,
-      });
+      const [, ver] = await Promise.all([
+        deleteLeakById(id),
+        publishRealtimeMutation({
+          action: 'delete',
+          id,
+          reason,
+          authToken: adminToken,
+        }),
+      ]);
       if (ver) {
         syncVersionRef.current = Math.max(syncVersionRef.current, ver);
       }
@@ -1167,13 +1273,13 @@ export default function App() {
       if (!isAdmin) return;
       const target = leaksRef.current.find((x) => x.id === id);
       if (!target) return;
+      lastLocalMutationAtRef.current = Date.now();
       const updated: LeakPoint = {
         ...target,
         lat,
         lng,
         updatedAt: new Date().toISOString(),
       };
-      await upsertLeak(updated);
       const nextLeaks = leaksRef.current.map((x) =>
         x.id === id ? updated : x
       );
@@ -1181,11 +1287,14 @@ export default function App() {
       setLeaks(nextLeaks);
 
       const reason = `ย้ายพิกัดจุดรั่ว ${updated.dma} · NO.${updated.no}`;
-      const ver = await publishRealtimeMutation({
-        action: 'upsert',
-        leak: updated,
-        reason,
-      });
+      const [, ver] = await Promise.all([
+        upsertLeak(updated),
+        publishRealtimeMutation({
+          action: 'upsert',
+          leak: updated,
+          reason,
+        }),
+      ]);
       if (ver) {
         syncVersionRef.current = Math.max(syncVersionRef.current, ver);
       }
