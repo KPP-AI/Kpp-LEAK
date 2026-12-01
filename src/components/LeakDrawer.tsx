@@ -192,6 +192,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
         pipeType: nextPipeType,
         pipeSize: nextPipeSize,
         pipeSpec: formatPipeSpec(nextPipeType, nextPipeSize),
+        severity,
         repairMethod: repairMethod.trim(),
         photos: uniquePhotos,
         updatedAt: now,
@@ -375,6 +376,7 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
                 <span>
                   โหมดผู้ใช้งานทั่วไป: สามารถแก้ไขได้เฉพาะ{' '}
                   <strong>ชนิดท่อ</strong>, <strong>ขนาดท่อ</strong>,{' '}
+                  <strong>ระดับความเร่งด่วน</strong>,{' '}
                   <strong>วิธีแก้ไข / ผลการซ่อมแซม</strong> และ{' '}
                   <strong>ภาพถ่ายหน้างาน</strong> เท่านั้น (ข้อมูลส่วนอื่นไม่สามารถแก้ไขได้)
                 </span>
@@ -576,13 +578,12 @@ export const LeakDrawer: React.FC<LeakDrawerProps> = ({
                   </label>
                   <select
                     value={severity}
-                    disabled={isLockedForGuest}
                     onChange={(e) => {
                       setSeverity(e.target.value as LeakSeverity);
                       setFormError(null);
                     }}
                     aria-label="เลือกระดับความเร่งด่วน"
-                    className="w-full px-3 py-2 text-sm bg-white text-black border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15 disabled:bg-slate-100 disabled:text-black/80 disabled:cursor-not-allowed"
+                    className="w-full px-3 py-2 text-sm bg-white text-black border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600/15"
                   >
                     {SEVERITY_ORDER.map((k) => (
                       <option key={k} value={k} className="bg-white text-black">

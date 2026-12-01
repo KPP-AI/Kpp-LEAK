@@ -993,7 +993,7 @@ export default function App() {
       const base = leaksRef.current;
       const existing = base.find((x) => x.id === saved.id);
 
-      // Unauthenticated users may ONLY update pipeType, pipeSize, repairMethod and photos on existing leaks
+      // Unauthenticated users may update pipeType, pipeSize, severity, repairMethod and photos on existing leaks
       if (!isAdmin && !existing) {
         openLoginPrompt('กรุณาเข้าสู่ระบบ Admin ก่อนลงจุดรั่วท่อประปาใหม่', 'open_new');
         return;
@@ -1007,6 +1007,7 @@ export default function App() {
               pipeType: saved.pipeType,
               pipeSize: saved.pipeSize,
               pipeSpec: formatPipeSpec(saved.pipeType, saved.pipeSize),
+              severity: saved.severity,
               repairMethod: saved.repairMethod,
               photos: cleanSavedPhotos,
               updatedAt: saved.updatedAt || new Date().toISOString(),
